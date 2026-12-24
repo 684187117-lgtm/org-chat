@@ -1,0 +1,150 @@
+'use client'
+
+import { Calendar, Home, MessageCircle, MessagesSquare } from 'lucide-react'
+import {
+  LineTabViews,
+  type LineSidebarThreadItem,
+  type LineTabKey,
+  type TodayAnnouncementItem,
+} from '@/components/LineTabViews'
+
+export type SidebarTabKey = LineTabKey
+export type ChatThreadItem = LineSidebarThreadItem
+
+export type ChatCallLogItem = {
+  id: string
+  peerName: string
+  mode: 'audio' | 'video'
+  direction: 'incoming' | 'outgoing'
+  duration: string
+  time: string
+}
+
+type ChatSidebarProps = {
+  tab: SidebarTabKey
+  threads: ChatThreadItem[]
+  activeThreadId: string | null
+  searchQuery: string
+  callLogs: ChatCallLogItem[]
+  hiddenOnMobileRoom?: boolean
+  querySuffix?: string
+  profileName?: string
+  profileStatus?: string
+  profileAvatarUrl?: string | null
+  todayCategory?: string
+  canPostToday?: boolean
+  todayPosts?: TodayAnnouncementItem[]
+  onCreateTodayPost?: (post: { category: string; title: string; body: string }) => void
+  onChangeTab: (tab: SidebarTabKey) => void
+  onChangeTodayCategory?: (cat: string) => void
+  onSearchChange: (q: string) => void
+  onSelectThread: (id: string) => void
+  onCreateThread: () => void
+  onStartCall: (mode: 'audio' | 'video', peerName?: string) => void
+  onNotify?: (msg: string) => void
+}
+
+export function ChatSidebar({
+  tab,
+  threads,
+  activeThreadId,
+  searchQuery,
+  hiddenOnMobileRoom = false,
+  querySuffix = '',
+  profileName = 'Supachok',
+  profileStatus = 'ใส่ข้อความสถานะ',
+  profileAvatarUrl = null,
+  todayCategory = 'TOP',
+  canPostToday = false,
+  todayPosts = [],
+  onCreateTodayPost,
+  onChangeTab,
+  onChangeTodayCategory,
+  onSearchChange,
+  onSelectThread,
+  onCreateThread,
+  onNotify,
+}: ChatSidebarProps) {
+  const unreadTotal = threads.reduce((sum, t) => sum + (t.unread || 0), 0)
+
+  return (
+    <aside
+      className={`${
+        hiddenOnMobileRoom ? 'hidden md:flex' : 'flex'
+      } w-full h-full bg-white flex-col min-h-0 overflow-hidden select-none`}
+    >
+      <LineTabViews
+        tab={tab}
+        threads={threads}
+        activeThreadId={activeThreadId}
+        searchQuery={searchQuery}
+        profileName={profileName}
+        profileStatus={profileStatus}
+        profileAvatarUrl={profileAvatarUrl}
+        querySuffix={querySuffix}
+        todayCategory={todayCategory}
+        canPostToday={canPostToday}
+        todayPosts={todayPosts}
+        onCreateTodayPost={onCreateTodayPost}
+        onChangeTab={onChangeTab}
+        onChangeTodayCategory={(cat) => onChangeTodayCategory?.(cat)}
+        onSearchChange={onSearchChange}
+        onSelectThread={onSelectThread}
+        onCreateThread={onCreateThread}
+        onNotify={(msg) => onNotify?.(msg)}
+      />
+
+      <nav className="h-14 px-1 border-t border-slate-200 bg-white grid grid-cols-4 items-center shrink-0 text-[10px]">
+        <button
+          type="button"
+          onClick={() => onChangeTab('home')}
+          className={`flex flex-col items-center justify-center py-1 ${
+            tab === 'home' ? 'text-slate-900 font-bold' : 'text-slate-500'
+          }`}
+        >
+          <Home className="w-4 h-4 mb-0.5" />
+          <span>หน้าหลัก</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onChangeTab('chats')}
+          className={`relative flex flex-col items-center justify-center py-1 ${
+            tab === 'chats' ? 'text-slate-900 font-bold' : 'text-slate-500'
+          }`}
+        >
+          <MessageCircle className="w-4 h-4 mb-0.5" />
+          <span>แชท</span>
+          {unreadTotal > 0 && (
+            <span className="absolute top-0.5 right-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-bold leading-4">
+              {unreadTotal}
+            </span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onChangeTab('openchat')}
+          className={`relative flex flex-col items-center justify-center py-1 ${
+            tab === 'openchat' ? 'text-slate-900 font-bold' : 'text-slate-500'
+          }`}
+        >
+          <MessagesSquare className="w-4 h-4 mb-0.5" />
+          <span>โอเพนแชท</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onChangeTab('today')}
+          className={`relative flex flex-col items-center justify-center py-1 ${
+            tab === 'today' ? 'text-slate-900 font-bold' : 'text-slate-500'
+          }`}
+        >
+          <Calendar className="w-4 h-4 mb-0.5" />
+          <span>TODAY</span>
+          <span className="absolute top-1 right-4 w-1.5 h-1.5 rounded-full bg-rose-500" />
+        </button>
+      </nav>
+    </aside>
+  )
+}
