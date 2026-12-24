@@ -50,7 +50,7 @@ export default function ChatPage() {
 
   const [threads, setThreads] = useState<ChatThreadItem[]>(INITIAL_THREADS)
   const [searchQuery, setSearchQuery] = useState('')
-  const [mobileView, setMobileView] = useState<'list' | 'room'>('room')
+  const [mobileView, setMobileView] = useState<'list' | 'room'>('list')
 
   const [messagesByThread, setMessagesByThread] = useState<Record<string, ChatMessageItem[]>>({
     [INITIAL_THREADS[0].id]: [
@@ -332,7 +332,7 @@ export default function ChatPage() {
   }
 
   return (
-    <div className="h-dvh w-screen overflow-hidden bg-slate-900/15 text-slate-900 flex">
+    <div className="h-dvh w-full max-w-full overflow-x-hidden overflow-y-hidden bg-slate-900/15 text-slate-900 flex">
       {toast && (
         <div className="fixed top-3 left-1/2 -translate-x-1/2 z-40 px-4 py-1.5 rounded-full bg-slate-900/90 text-white text-xs flex items-center gap-3 shadow">
           <span>{toast}</span>
@@ -342,14 +342,18 @@ export default function ChatPage() {
         </div>
       )}
 
-      <div className="w-full md:w-[290px] shrink-0 h-full bg-white border-r border-slate-200 flex flex-col min-h-0 overflow-hidden">
+      <div
+        className={`${
+          mobileView === 'room' ? 'hidden md:flex' : 'flex'
+        } w-full md:w-[280px] lg:w-[320px] xl:w-[360px] shrink-0 h-full bg-white border-r border-slate-200 flex-col min-h-0 overflow-hidden`}
+      >
         <ChatSidebar
           tab={tab}
           threads={filteredThreads}
           activeThreadId={activeThread?.id ?? null}
           searchQuery={searchQuery}
           callLogs={callLogs}
-          hiddenOnMobileRoom={tab === 'chats' && mobileView === 'room'}
+          hiddenOnMobileRoom={false}
           querySuffix={querySuffix}
           profileName={profileName}
           profileAvatarUrl={profileAvatarUrl}
@@ -371,7 +375,7 @@ export default function ChatPage() {
           }}
           onChangeTab={(nextTab) => {
             setTab(nextTab)
-            if (nextTab === 'chats') setMobileView('list')
+            setMobileView('list')
           }}
           onChangeTodayCategory={setTodayCategory}
           onSearchChange={setSearchQuery}
@@ -382,7 +386,11 @@ export default function ChatPage() {
         />
       </div>
 
-      <div className="flex-1 h-full min-w-0 flex flex-col min-h-0">
+      <div
+        className={`${
+          mobileView === 'list' ? 'hidden md:flex' : 'flex'
+        } flex-1 h-full min-w-0 flex-col min-h-0 bg-slate-50`}
+      >
         <ChatRoomPane
           thread={activeThread}
           messages={activeThread ? messagesByThread[activeThread.id] ?? [] : []}
