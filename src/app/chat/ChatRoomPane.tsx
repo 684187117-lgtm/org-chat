@@ -217,17 +217,21 @@ export function ChatRoomPane({
   }, [])
 
   useEffect(() => {
-    if (typeof window === 'undefined' || !thread?.id) {
-      setNotes([])
-      return
+    let nextNotes: GroupNoteItem[] = []
+    if (typeof window !== 'undefined' && thread?.id) {
+      try {
+        const raw = localStorage.getItem(`${NOTES_STORAGE_PREFIX}${thread.id}`)
+        nextNotes = raw ? (JSON.parse(raw) as GroupNoteItem[]) : []
+      } catch {
+        nextNotes = []
+      }
     }
-    try {
-      const raw = localStorage.getItem(`${NOTES_STORAGE_PREFIX}${thread.id}`)
-      setNotes(raw ? (JSON.parse(raw) as GroupNoteItem[]) : [])
-    } catch {
-      setNotes([])
-    }
+    const id = window.setTimeout(() => {
+      setNotes(nextNotes)
+    }, 0)
+    return () => window.clearTimeout(id)
   }, [thread?.id])
+    
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
