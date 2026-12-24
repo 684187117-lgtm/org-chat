@@ -5,6 +5,17 @@ import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { createClient } from '@/lib/supabase/client'
 
+const AVATAR_CACHE_KEYS = [
+  'org_profile_avatar_v1',
+  'org_avatar_url',
+  'profile_avatar_url',
+]
+
+function clearAvatarCache() {
+  if (typeof window === 'undefined') return
+  AVATAR_CACHE_KEYS.forEach((k) => localStorage.removeItem(k))
+}
+
 export default function LoginPage() {
   const router = useRouter()
   const supabase = useMemo(() => createClient(), [])
@@ -36,7 +47,7 @@ export default function LoginPage() {
 
       const { data: profile, error: profileError } = await supabase
         .from('profiles')
-        .select('status, role')
+        .select('status, role, avatar_url')
         .eq('id', authData.user.id)
         .single()
 
@@ -45,11 +56,17 @@ export default function LoginPage() {
         return
       }
 
+      clearAvatarCache()
+      if (typeof window !== 'undefined' && profile.avatar_url) {
+        localStorage.setItem('org_profile_avatar_v1', profile.avatar_url)
+      }
+
+      const nextPath = profile.status === 'ACTIVE' ? '/chat' : '/pending'
       router.refresh()
-      if (profile.status === 'ACTIVE') {
-        router.replace('/chat')
+      if (typeof window !== 'undefined') {
+        window.location.replace(nextPath)
       } else {
-        router.replace('/pending')
+        router.replace(nextPath)
       }
     } catch {
       setErrorMsg('เกิดข้อผิดพลาดที่ไม่คาดคิด กรุณาลองใหม่อีกครั้ง')
