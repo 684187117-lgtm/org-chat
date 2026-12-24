@@ -1,6 +1,9 @@
 'use client'
 
+import { useEffect, useMemo, useState } from 'react'
 import { Calendar, Home, MessageCircle, MessagesSquare } from 'lucide-react'
+import { createClient } from '@/lib/supabase/client'
+import { AddFriendModal } from '@/components/AddFriendModal'
 import {
   LineTabViews,
   type LineSidebarThreadItem,
@@ -28,7 +31,9 @@ type ChatSidebarProps = {
   callLogs: ChatCallLogItem[]
   hiddenOnMobileRoom?: boolean
   querySuffix?: string
+  currentUserId?: string | null
   profileName?: string
+  profileRole?: string | null
   profileStatus?: string
   profileAvatarUrl?: string | null
   todayCategory?: string
@@ -51,7 +56,9 @@ export function ChatSidebar({
   searchQuery,
   hiddenOnMobileRoom = false,
   querySuffix = '',
+  currentUserId = null,
   profileName = 'Supachok',
+  profileRole = null,
   profileStatus = 'ใส่ข้อความสถานะ',
   profileAvatarUrl = null,
   todayCategory = 'TOP',
@@ -65,6 +72,24 @@ export function ChatSidebar({
   onCreateThread,
   onNotify,
 }: ChatSidebarProps) {
+  const supabase = useMemo(() => createClient(), [])
+  const [resolvedUserId, setResolvedUserId] = useState<string | null>(currentUserId)
+  const [addFriendOpen, setAddFriendOpen] = useState(false)
+
+  useEffect(() => {
+    if (currentUserId) {
+      queueMicrotask(() => setResolvedUserId(currentUserId))
+      return
+    }
+    let active = true
+    void supabase.auth.getUser().then(({ data }) => {
+      if (active) setResolvedUserId(data.user?.id ?? null)
+    })
+    return () => {
+      active = false
+    }
+  }, [currentUserId, supabase])
+
   const unreadTotal = threads.reduce((sum, t) => sum + (t.unread || 0), 0)
 
   return (
@@ -79,6 +104,7 @@ export function ChatSidebar({
         activeThreadId={activeThreadId}
         searchQuery={searchQuery}
         profileName={profileName}
+        profileRole={profileRole}
         profileStatus={profileStatus}
         profileAvatarUrl={profileAvatarUrl}
         querySuffix={querySuffix}
@@ -92,6 +118,17 @@ export function ChatSidebar({
         onSelectThread={onSelectThread}
         onCreateThread={onCreateThread}
         onNotify={(msg) => onNotify?.(msg)}
+      />
+
+      <AddFriendModal
+        open={addFriendOpen}
+        currentUserId={resolvedUserId}
+        onClose={() => setAddFriendOpen(false)}
+        onNotify={(msg) => onNotify?.(msg)}
+        onAdded={(friend) => {
+          onNotify?.(`เพิ่ม ${friend.display_name || 'เพื่อน'} แล้ว`)
+          onCreateThread()
+        }}
       />
 
       <nav className="h-14 px-1 border-t border-slate-200 bg-white grid grid-cols-4 items-center shrink-0 text-[10px]">
