@@ -6,7 +6,6 @@ import {
   Camera,
   Check,
   ChevronLeft,
-  Copy,
   Image as ImageIcon,
   Link2,
   Menu,
@@ -434,6 +433,11 @@ export function ChatRoomPane({
     onNotify('บันทึกนัดหมาย/โน้ตกลุ่มแล้ว')
   }
 
+  const handleDeleteNote = (id: string) => {
+    saveNotes(notes.filter((n) => n.id !== id))
+    onNotify('ลบโน้ตแล้ว')
+  }
+
   if (!thread) {
     return (
       <div
@@ -448,7 +452,7 @@ export function ChatRoomPane({
 
   return (
     <section
-      className={`flex-1 h-full min-h-0 flex flex-col ${theme.roomBgClass} relative select-none`}
+      className={`flex-1 h-full min-h-0 min-w-0 flex flex-col ${theme.roomBgClass} relative select-none overflow-hidden`}
     >
       <input
         ref={galleryInputRef}
@@ -478,7 +482,7 @@ export function ChatRoomPane({
             type="button"
             onClick={onBackToList}
             aria-label="กลับไปรายการแชท"
-            className={`p-1.5 rounded-full ${theme.headerTextClass} hover:bg-black/5`}
+            className={`md:hidden p-1.5 rounded-full ${theme.headerTextClass} hover:bg-black/5`}
           >
             <ChevronLeft className="w-6 h-6" />
           </button>
@@ -624,7 +628,7 @@ export function ChatRoomPane({
 
       {showSearch && (
         <div
-          className={`px-3 py-2 ${theme.searchBarClass} border-b flex items-center gap-2`}
+          className={`px-3 py-2 ${theme.searchBarClass} border-b flex items-center gap-2 shrink-0`}
         >
           <input
             value={searchTerm}
@@ -694,7 +698,7 @@ export function ChatRoomPane({
               )}
 
               <div
-                className={`max-w-[74%] flex flex-col ${msg.isMe ? 'items-end' : 'items-start'}`}
+                className={`max-w-[74%] min-w-0 flex flex-col ${msg.isMe ? 'items-end' : 'items-start'}`}
               >
                 {showSender && (
                   <div className={`text-[11px] font-medium ${theme.senderNameClass} mb-1 px-0.5`}>
@@ -756,12 +760,12 @@ export function ChatRoomPane({
 
       {showAttachSheet && (
         <div
-          className={`px-3 py-2.5 ${theme.bottomBarClass} border-t flex items-center gap-3 overflow-x-auto text-xs`}
+          className={`px-3 py-2.5 ${theme.bottomBarClass} border-t flex items-center gap-3 overflow-x-auto text-xs shrink-0`}
         >
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            className={`px-3 py-2 rounded-xl border border-slate-200 flex items-center gap-1.5 font-medium ${theme.iconButtonClass}`}
+            className={`px-3 py-2 rounded-xl border border-slate-200 flex items-center gap-1.5 font-medium shrink-0 ${theme.iconButtonClass}`}
           >
             <Plus className="w-4 h-4" />
             <span>แนบไฟล์</span>
@@ -769,7 +773,7 @@ export function ChatRoomPane({
           <button
             type="button"
             onClick={() => void handleShareLink()}
-            className={`px-3 py-2 rounded-xl border border-slate-200 flex items-center gap-1.5 font-medium ${theme.iconButtonClass}`}
+            className={`px-3 py-2 rounded-xl border border-slate-200 flex items-center gap-1.5 font-medium shrink-0 ${theme.iconButtonClass}`}
           >
             <Link2 className="w-4 h-4" />
             <span>แชร์ลิงก์ห้อง</span>
@@ -780,7 +784,7 @@ export function ChatRoomPane({
               setShowAttachSheet(false)
               setShowCalendarModal(true)
             }}
-            className={`px-3 py-2 rounded-xl border border-slate-200 flex items-center gap-1.5 font-medium ${theme.iconButtonClass}`}
+            className={`px-3 py-2 rounded-xl border border-slate-200 flex items-center gap-1.5 font-medium shrink-0 ${theme.iconButtonClass}`}
           >
             <CalendarDays className="w-4 h-4" />
             <span>สร้างนัดหมาย</span>
@@ -790,7 +794,7 @@ export function ChatRoomPane({
 
       {showStickers && (
         <div
-          className={`px-3 py-2 ${theme.bottomBarClass} border-t flex items-center gap-2 overflow-x-auto`}
+          className={`px-3 py-2 ${theme.bottomBarClass} border-t flex items-center gap-2 overflow-x-auto shrink-0`}
         >
           {QUICK_STICKERS.map((st) => (
             <button
@@ -800,7 +804,7 @@ export function ChatRoomPane({
                 onSendMessage(st, 'sticker')
                 setShowStickers(false)
               }}
-              className={`text-2xl p-1.5 rounded-xl ${theme.iconButtonClass}`}
+              className={`text-2xl p-1.5 rounded-xl shrink-0 ${theme.iconButtonClass}`}
             >
               {st}
             </button>
@@ -810,7 +814,7 @@ export function ChatRoomPane({
 
       <form
         onSubmit={handleSubmit}
-        className={`px-2.5 py-2 ${theme.bottomBarClass} border-t flex items-center gap-2 shrink-0`}
+        className={`px-2.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] ${theme.bottomBarClass} border-t flex items-center gap-2 shrink-0`}
       >
         <button
           type="button"
@@ -819,7 +823,7 @@ export function ChatRoomPane({
             setShowStickers(false)
           }}
           aria-label="เพิ่มเติม"
-          className={`p-1.5 ${theme.iconButtonClass} rounded-full`}
+          className={`p-1.5 ${theme.iconButtonClass} rounded-full shrink-0`}
         >
           <Plus className="w-5 h-5" />
         </button>
@@ -827,7 +831,7 @@ export function ChatRoomPane({
           type="button"
           onClick={() => void openCamera()}
           aria-label="กล้อง"
-          className={`p-1.5 ${theme.iconButtonClass} rounded-full`}
+          className={`p-1.5 ${theme.iconButtonClass} rounded-full shrink-0`}
         >
           <Camera className="w-5 h-5" />
         </button>
@@ -835,13 +839,13 @@ export function ChatRoomPane({
           type="button"
           onClick={() => galleryInputRef.current?.click()}
           aria-label="แกลเลอรี"
-          className={`p-1.5 ${theme.iconButtonClass} rounded-full`}
+          className={`p-1.5 ${theme.iconButtonClass} rounded-full shrink-0`}
         >
           <ImageIcon className="w-5 h-5" />
         </button>
 
         <div
-          className={`flex-1 flex items-center ${theme.inputWrapClass} rounded-full px-3.5 py-1.5`}
+          className={`flex-1 min-w-0 flex items-center ${theme.inputWrapClass} rounded-full px-3.5 py-1.5`}
         >
           <input
             value={draft}
@@ -850,7 +854,7 @@ export function ChatRoomPane({
               isRecording ? `กำลังบันทึกเสียง... ${recordingSeconds}s` : 'พิมพ์ข้อความ'
             }
             disabled={isRecording}
-            className={`flex-1 bg-transparent text-sm ${theme.inputTextClass} focus:outline-none`}
+            className={`flex-1 min-w-0 bg-transparent text-sm ${theme.inputTextClass} focus:outline-none`}
           />
           <button
             type="button"
@@ -859,7 +863,7 @@ export function ChatRoomPane({
               setShowAttachSheet(false)
             }}
             aria-label="สติกเกอร์"
-            className={`${theme.iconButtonClass} ml-1 rounded-full p-0.5`}
+            className={`${theme.iconButtonClass} ml-1 rounded-full p-0.5 shrink-0`}
           >
             <Smile className="w-5 h-5" />
           </button>
@@ -869,7 +873,7 @@ export function ChatRoomPane({
           <button
             type="submit"
             aria-label="ส่งข้อความ"
-            className="p-2 rounded-full bg-[#06C755] text-white hover:opacity-95"
+            className="p-2 rounded-full bg-[#06C755] text-white hover:opacity-95 shrink-0"
           >
             <Send className="w-4 h-4" />
           </button>
@@ -878,7 +882,7 @@ export function ChatRoomPane({
             type="button"
             onClick={() => void toggleVoiceRecording()}
             aria-label={isRecording ? 'หยุดบันทึกเสียง' : 'บันทึกเสียง'}
-            className={`p-2 rounded-full ${
+            className={`p-2 rounded-full shrink-0 ${
               isRecording
                 ? 'bg-rose-500 text-white animate-pulse'
                 : `${theme.iconButtonClass}`
@@ -942,22 +946,11 @@ export function ChatRoomPane({
                     <div className="flex items-center gap-1 shrink-0">
                       <button
                         type="button"
-                        onClick={() => {
-                          onSendMessage(`📅 ${n.date}: ${n.title}`, 'text')
-                          setShowCalendarModal(false)
-                        }}
-                        title="ส่งเข้าแชท"
-                        className="p-1.5 rounded-lg hover:bg-slate-200 text-slate-600"
+                        onClick={() => handleDeleteNote(n.id)}
+                        aria-label="ลบโน้ต"
+                        className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50"
                       >
-                        <Copy className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => saveNotes(notes.filter((x) => x.id !== n.id))}
-                        title="ลบ"
-                        className="p-1.5 rounded-lg hover:bg-rose-100 text-rose-600"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
+                        <Trash2 className="w-4 h-4" />
                       </button>
                     </div>
                   </div>
@@ -969,49 +962,40 @@ export function ChatRoomPane({
       )}
 
       {showCameraModal && (
-        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
-          <div className="w-full max-w-sm rounded-2xl bg-slate-950 text-white overflow-hidden space-y-3 p-3">
-            <div className="flex items-center justify-between">
-              <span className="text-sm font-semibold">ถ่ายรูปส่งในห้อง</span>
+        <div className="fixed inset-0 z-50 bg-black/80 flex flex-col items-center justify-center p-4 gap-3">
+          <div className="w-full max-w-sm rounded-2xl bg-slate-950 text-white overflow-hidden border border-slate-800">
+            <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
+              <div className="text-sm font-semibold">ถ่ายรูปส่งในห้อง</div>
               <button
                 type="button"
                 onClick={closeCamera}
-                className="p-1 rounded-full hover:bg-white/10"
+                aria-label="ปิดกล้อง"
+                className="p-1 rounded-full hover:bg-slate-800"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            {cameraError ? (
-              <div className="py-8 text-center text-xs text-rose-300 space-y-3">
-                <div>{cameraError}</div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    closeCamera()
-                    galleryInputRef.current?.click()
-                  }}
-                  className="px-4 py-2 rounded-xl bg-white text-slate-900 font-semibold"
-                >
-                  เลือกรูปจากเครื่องแทน
-                </button>
-              </div>
-            ) : (
-              <>
+            <div className="p-3 space-y-3">
+              {cameraError ? (
+                <div className="text-xs text-rose-300 py-8 text-center">{cameraError}</div>
+              ) : (
                 <video
                   ref={videoRef}
                   playsInline
                   muted
-                  className="w-full h-64 object-cover rounded-xl bg-black"
+                  className="w-full rounded-xl bg-black aspect-[4/3] object-cover"
                 />
+              )}
+              {!cameraError && (
                 <button
                   type="button"
                   onClick={capturePhoto}
                   className="w-full py-2.5 rounded-xl bg-[#06C755] text-white text-sm font-semibold"
                 >
-                  ถ่ายรูปและส่ง
+                  ถ่ายและส่งรูป
                 </button>
-              </>
-            )}
+              )}
+            </div>
           </div>
         </div>
       )}
