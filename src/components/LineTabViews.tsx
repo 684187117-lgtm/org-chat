@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { useEffect, useMemo, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
+import { AdminRequestsButton } from '@/components/AdminRequestsButton'
 import {
   Bell,
   Bookmark,
@@ -70,6 +71,7 @@ export type LineTabViewsProps = {
   activeThreadId: string | null
   searchQuery: string
   profileName: string
+  profileRole?: string | null
   profileStatus?: string
   profileAvatarUrl: string | null
   querySuffix: string
@@ -91,6 +93,7 @@ export function LineTabViews({
   activeThreadId,
   searchQuery,
   profileName,
+  profileRole,
   profileStatus = 'ใส่ข้อความสถานะ',
   profileAvatarUrl,
   querySuffix,
@@ -115,14 +118,25 @@ export function LineTabViews({
 
   useEffect(() => {
     let active = true
+    let timerId: number | null = null
+
+    const applyAvatarState = (nextFallback: string | null) => {
+      timerId = window.setTimeout(() => {
+        if (!active) return
+        setFallbackAvatar(nextFallback)
+        setAvatarBroken(false)
+      }, 0)
+    }
 
     const syncAvatar = async () => {
+      if (profileAvatarUrl) {
+        applyAvatarState(null)
+        return
+      }
+
       const localImg = readFallbackAvatar()
       if (localImg) {
-        if (active) {
-          setFallbackAvatar(localImg)
-          setAvatarBroken(false)
-        }
+        applyAvatarState(localImg)
         return
       }
 
@@ -134,15 +148,9 @@ export function LineTabViews({
           (typeof meta.picture === 'string' && meta.picture) ||
           (typeof meta.photo_url === 'string' && meta.photo_url) ||
           null
-        if (active) {
-          setFallbackAvatar(remoteImg)
-          setAvatarBroken(false)
-        }
+        applyAvatarState(remoteImg)
       } catch {
-        if (active) {
-          setFallbackAvatar(null)
-          setAvatarBroken(false)
-        }
+        applyAvatarState(null)
       }
     }
 
@@ -154,6 +162,7 @@ export function LineTabViews({
     window.addEventListener('focus', onEvent)
     return () => {
       active = false
+      if (timerId !== null) window.clearTimeout(timerId)
       window.removeEventListener('storage', onEvent)
       window.removeEventListener('focus', onEvent)
     }
@@ -191,7 +200,8 @@ export function LineTabViews({
   if (tab === 'home') {
     return (
       <div className="flex-1 min-h-0 overflow-y-auto bg-white">
-        <div className="sticky top-0 z-10 h-12 px-4 bg-white flex items-center justify-end gap-4 text-slate-800">
+        <div className="sticky top-0 z-10 h-12 px-4 bg-white flex items-center justify-end gap-2.5 text-slate-800">
+          <AdminRequestsButton role={profileRole} />
           <button
             type="button"
             onClick={() => onNotify('รายการที่บันทึกไว้')}
