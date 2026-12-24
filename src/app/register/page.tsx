@@ -5,6 +5,17 @@ import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { createClient } from '@/lib/supabase/client'
 
+const AVATAR_CACHE_KEYS = [
+  'org_profile_avatar_v1',
+  'org_avatar_url',
+  'profile_avatar_url',
+]
+
+function clearAvatarCache() {
+  if (typeof window === 'undefined') return
+  AVATAR_CACHE_KEYS.forEach((k) => localStorage.removeItem(k))
+}
+
 export default function RegisterPage() {
   const router = useRouter()
   const supabase = createClient()
@@ -13,50 +24,30 @@ export default function RegisterPage() {
   const [phoneNumber, setPhoneNumber] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
-  const [inviteCode, setInviteCode] = useState('')
   const [loading, setLoading] = useState(false)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
+  const [infoMsg, setInfoMsg] = useState<string | null>(null)
 
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault()
     setLoading(true)
     setErrorMsg(null)
+    setInfoMsg(null)
 
     try {
-      const cleanCode = inviteCode.trim().toUpperCase()
       const cleanPhone = phoneNumber.trim()
+      const cleanName = displayName.trim()
+      const cleanEmail = email.trim()
 
-      // 1. ตรวจสอบ Invite Code
-      const { data: codeData, error: codeError } = await supabase
-        .from('invite_codes')
-        .select('*')
-        .eq('code', cleanCode)
-        .eq('is_active', true)
-        .single()
+      clearAvatarCache()
 
-      if (codeError || !codeData) {
-        setErrorMsg('Invite Code ไม่ถูกต้องหรือไม่สามารถใช้งานได้')
-        setLoading(false)
-        return
-      }
-
-      if (
-        typeof codeData.max_uses === 'number' &&
-        typeof codeData.used_count === 'number' &&
-        codeData.used_count >= codeData.max_uses
-      ) {
-        setErrorMsg('Invite Code นี้ถูกใช้งานครบจำนวนแล้ว')
-        setLoading(false)
-        return
-      }
-
-      // 2. สมัครบัญชีผู้ใช้ใน Supabase Auth
+      // 1. สมัครบัญชีผู้ใช้ใน Supabase Auth
       const { data: authData, error: authError } = await supabase.auth.signUp({
-        email: email.trim(),
+        email: cleanEmail,
         password,
         options: {
           data: {
-            display_name: displayName.trim(),
+            display_name: cleanName,
             phone_number: cleanPhone,
           },
         },
@@ -68,12 +59,11 @@ export default function RegisterPage() {
         return
       }
 
-      // 3. บันทึกโปรไฟล์ในตาราง profiles ให้ตรงกับคอลัมน์และ Enum จริง
+      // 2. บันทึกโปรไฟล์ในตาราง profiles ให้ตรงกับคอลัมน์และ Enum จริง
       const { error: profileError } = await supabase.from('profiles').upsert({
         id: authData.user.id,
-        display_name: displayName.trim(),
+        display_name: cleanName,
         phone_number: cleanPhone,
-        invite_code_id: codeData.id,
         status: 'PENDING',
         role: 'USER',
       })
@@ -84,13 +74,20 @@ export default function RegisterPage() {
         return
       }
 
-      // 4. อัปเดตจำนวนครั้งที่ใช้ Invite Code
-      await supabase
-        .from('invite_codes')
-        .update({ used_count: (codeData.used_count || 0) + 1 })
-        .eq('id', codeData.id)
+      if (!authData.session) {
+        setInfoMsg(
+          'สมัครสมาชิกและส่งคำขอแล้ว กรุณาตรวจสอบอีเมลเพื่อยืนยันบัญชี (หากระบบเปิดยืนยันอีเมลไว้) แล้วค่อยเข้าสู่ระบบ'
+        )
+        setLoading(false)
+        return
+      }
 
-      router.push('/pending')
+      router.refresh()
+      if (typeof window !== 'undefined') {
+        window.location.replace('/pending')
+      } else {
+        router.replace('/pending')
+      }
     } catch {
       setErrorMsg('เกิดข้อผิดพลาดที่ไม่คาดคิด กรุณาลองใหม่อีกครั้ง')
     } finally {
@@ -99,11 +96,11 @@ export default function RegisterPage() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-slate-950 text-slate-100 p-4">
+    <div className="min-h-dvh flex items-center justify-center bg-slate-950 text-slate-100 p-4">
       <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl">
         <h1 className="text-2xl font-bold mb-1">สมัครใช้งานระบบภายใน</h1>
         <p className="text-sm text-slate-400 mb-6">
-          กรอก Invite Code และข้อมูลเพื่อส่งคำขอให้ Admin อนุมัติ
+          กรอกข้อมูลเพื่อส่งคำขอให้ Admin อนุมัติ
         </p>
 
         {errorMsg && (
@@ -112,19 +109,13 @@ export default function RegisterPage() {
           </div>
         )}
 
-        <form onSubmit={handleRegister} className="space-y-4">
-          <div>
-            <label className="block text-sm font-medium mb-1">Invite Code</label>
-            <input
-              type="text"
-              required
-              value={inviteCode}
-              onChange={(e) => setInviteCode(e.target.value)}
-              placeholder="เช่น ORG-2026"
-              className="w-full px-3.5 py-2 rounded-lg bg-slate-950 border border-slate-700 focus:outline-none focus:border-blue-500 uppercase"
-            />
+        {infoMsg && (
+          <div className="mb-4 p-3 rounded-lg bg-emerald-950/60 border border-emerald-700 text-emerald-300 text-sm">
+            {infoMsg}
           </div>
+        )}
 
+        <form onSubmit={handleRegister} className="space-y-4">
           <div>
             <label className="block text-sm font-medium mb-1">ชื่อที่แสดง (Display Name)</label>
             <input
