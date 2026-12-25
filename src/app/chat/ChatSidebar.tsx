@@ -121,17 +121,32 @@ export function ChatSidebar({
         onSelectThread={onSelectThread}
         onCreateThread={onCreateThread}
         onOpenAddFriend={() => setAddFriendOpen(true)}
-        onStartChatWithFriend={({ name }) => {
-          const normalized = name.trim().toLowerCase()
-          const existing = threads.find(
-            (t) => t.name.trim().toLowerCase() === normalized
-          )
-          if (existing) {
-            onSelectThread(existing.id)
-            return
-          }
-          onNotify?.(`ยังไม่มีห้องแชทของ ${name} — ลองค้นหาห้องในหน้าแชทหรือสร้างห้องใหม่`)
-        }}
+        onStartChatWithFriend={async ({ id, name }) => {
+  const normalized = name.trim().toLowerCase()
+  const existing = threads.find(
+    (t) => t.name.trim().toLowerCase() === normalized
+  )
+  if (existing) {
+    onSelectThread(existing.id)
+    return
+  }
+
+  if (!id) {
+    onNotify?.(`ยังไม่พบห้องแชทของ ${name}`)
+    return
+  }
+
+  const { data, error } = await supabase.rpc('get_or_create_dm', {
+    p_other_user_id: id,
+  })
+
+  if (error || !data) {
+    onNotify?.(`เปิดห้องแชทของ ${name} ไม่สำเร็จ: ${error?.message ?? 'ไม่พบห้อง'}`)
+    return
+  }
+
+  onSelectThread(String(data))
+}}
         onNotify={(msg) => onNotify?.(msg)}
       />
 
