@@ -104,6 +104,17 @@ const SECTIONS: SettingSection[] = [
   },
 ]
 
+const AVATAR_CACHE_KEYS = [
+  'org_profile_avatar_v1',
+  'org_avatar_url',
+  'profile_avatar_url',
+]
+
+function clearAvatarCache() {
+  if (typeof window === 'undefined') return
+  AVATAR_CACHE_KEYS.forEach((k) => localStorage.removeItem(k))
+}
+
 function extractStorageTarget(url: string): { bucket: string; path: string } | null {
   try {
     const u = new URL(url)
@@ -351,6 +362,14 @@ export default function SettingsPage() {
       setAvatarUrl(updated.avatar_url || '')
       setAvatarVersion((v) => v + 1)
 
+      if (typeof window !== 'undefined') {
+        if (updated.avatar_url) {
+          localStorage.setItem('org_profile_avatar_v1', updated.avatar_url)
+        } else {
+          clearAvatarCache()
+        }
+      }
+
       if (avatarPreview) URL.revokeObjectURL(avatarPreview)
       setAvatarPreview(null)
       setAvatarFile(null)
@@ -373,7 +392,12 @@ export default function SettingsPage() {
   const handleLogout = async () => {
     setSigningOut(true)
     await supabase.auth.signOut()
-    router.replace('/login')
+    clearAvatarCache()
+    if (typeof window !== 'undefined') {
+      window.location.replace('/login')
+    } else {
+      router.replace('/login')
+    }
   }
 
   const displayAvatarSrc = avatarUrl

@@ -46,6 +46,7 @@ export default function ChatPage() {
   const [threadId, setThreadId] = useState<string | null>(INITIAL_THREADS[0].id)
   const [userId, setUserId] = useState<string | null>(null)
   const [profileName, setProfileName] = useState('Td01')
+  const [profileRole, setProfileRole] = useState<string | null>(null)
   const [profileAvatarUrl, setProfileAvatarUrl] = useState<string | null>(null)
 
   const [threads, setThreads] = useState<ChatThreadItem[]>(INITIAL_THREADS)
@@ -72,66 +73,116 @@ export default function ChatPage() {
 
   useEffect(() => {
     if (typeof window === 'undefined') return
+    let active = true
+
     const sp = new URLSearchParams(window.location.search)
     const rawTab = sp.get('tab')
-    if (
-      rawTab === 'home' ||
-      rawTab === 'chats' ||
-      rawTab === 'openchat' ||
-      rawTab === 'today'
-    ) {
-      setTab(rawTab)
-    }
-
     const rawThread = sp.get('thread')
-    if (rawThread) {
-      setThreadId(rawThread)
-      setThreads((prev) =>
-        prev.some((t) => t.id === rawThread)
-          ? prev
-          : [
-              {
-                id: rawThread,
-                name: sp.get('peer') || 'Admin',
-                role: '0000000000',
-                avatarText: (sp.get('peer') || 'A').slice(0, 1).toUpperCase(),
-                avatarBg: 'bg-slate-700',
-                unread: 0,
-                lastMessage: '0000000000',
-                lastTime: 'วันนี้',
-                online: true,
-              },
-              ...prev,
-            ]
-      )
-    }
+    const peerName = sp.get('peer') || 'Admin'
 
     const localAvatar =
       localStorage.getItem('org_profile_avatar_v1') ||
       localStorage.getItem('org_avatar_url') ||
       localStorage.getItem('profile_avatar_url')
-    if (localAvatar) setProfileAvatarUrl(localAvatar)
 
-    void supabase.auth.getUser().then(({ data }) => {
+    const syncSessionAndProfile = async () => {
+      const { data } = await supabase.auth.getUser()
+      if (!active) return
+
       const u = data.user
-      setUserId(u?.id ?? 'guest-user')
+      const uid = u?.id ?? 'guest-user'
+      setUserId(uid)
+
+      let dbName: string | null = null
+      let dbAvatar: string | null = null
+      let dbRole: string | null = null
+
+      if (u?.id) {
+        const { data: prof } = await supabase
+          .from('profiles')
+          .select('display_name, full_name, avatar_url, role')
+          .eq('id', u.id)
+          .maybeSingle()
+
+        if (prof) {
+          const row = prof as {
+            display_name?: string | null
+            full_name?: string | null
+            avatar_url?: string | null
+            role?: string | null
+          }
+          dbName = row.display_name || row.full_name || null
+          dbAvatar = row.avatar_url || null
+          dbRole = row.role || null
+        }
+      }
+
       const metaName =
         (u?.user_metadata?.full_name as string | undefined) ||
-        (u?.user_metadata?.name as string | undefined)
-      if (metaName) setProfileName(metaName)
-      const metaAvatar = u?.user_metadata?.avatar_url as string | undefined
-      if (!localAvatar && metaAvatar) setProfileAvatarUrl(metaAvatar)
-
-      const role =
+        (u?.user_metadata?.name as string | undefined) ||
+        null
+      const metaAvatar = (u?.user_metadata?.avatar_url as string | undefined) || null
+      const metaRole =
         (u?.app_metadata?.role as string | undefined) ||
         (u?.user_metadata?.role as string | undefined) ||
-        ''
+        null
+
+      const resolvedRole = dbRole || metaRole || null
+      const resolvedName = dbName || metaName || u?.email?.split('@')[0] || 'Td01'
+      const resolvedAvatar = dbAvatar || metaAvatar || localAvatar || null
+
+      if (!active) return
+      setProfileRole(resolvedRole)
+      setProfileName(resolvedName)
+      setProfileAvatarUrl(resolvedAvatar)
+
+      const normalizedRole = (resolvedRole || '').toLowerCase()
       setCanPostToday(
         Boolean(u?.user_metadata?.can_post_today) ||
-          role === 'admin' ||
-          role === 'moderator'
+          normalizedRole === 'admin' ||
+          normalizedRole === 'moderator'
       )
+    }
+
+    queueMicrotask(() => {
+      if (!active) return
+      if (
+        rawTab === 'home' ||
+        rawTab === 'chats' ||
+        rawTab === 'openchat' ||
+        rawTab === 'today'
+      ) {
+        setTab(rawTab)
+      }
+
+      if (rawThread) {
+        setThreadId(rawThread)
+        setThreads((prev) =>
+          prev.some((t) => t.id === rawThread)
+            ? prev
+            : [
+                {
+                  id: rawThread,
+                  name: peerName,
+                  role: '0000000000',
+                  avatarText: peerName.slice(0, 1).toUpperCase(),
+                  avatarBg: 'bg-slate-700',
+                  unread: 0,
+                  lastMessage: '0000000000',
+                  lastTime: 'วันนี้',
+                  online: true,
+                },
+                ...prev,
+              ]
+        )
+      }
+
+      if (localAvatar) {
+        setProfileAvatarUrl(localAvatar)
+      }
     })
+
+    void syncSessionAndProfile()
 
     const onStorage = (e: StorageEvent) => {
       if (
@@ -143,7 +194,10 @@ export default function ChatPage() {
       }
     }
     window.addEventListener('storage', onStorage)
-    return () => window.removeEventListener('storage', onStorage)
+    return () => {
+      active = false
+      window.removeEventListener('storage', onStorage)
+    }
   }, [supabase])
 
   useEffect(() => {
@@ -356,6 +410,7 @@ export default function ChatPage() {
           hiddenOnMobileRoom={false}
           querySuffix={querySuffix}
           profileName={profileName}
+          profileRole={profileRole}
           profileAvatarUrl={profileAvatarUrl}
           todayCategory={todayCategory}
           canPostToday={canPostToday}
