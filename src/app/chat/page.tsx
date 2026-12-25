@@ -17,7 +17,7 @@ const INITIAL_THREADS: ChatThreadItem[] = [
   {
     id: 'c1e065d2-0a2b-4535-ae91-d5565fdd13c7',
     name: 'Admin',
-    role: '0000000000',
+    role: 'DIRECT',
     avatarText: 'A',
     avatarBg: 'bg-slate-700',
     unread: 1,
@@ -76,6 +76,102 @@ export default function ChatPage() {
   const [callLogs, setCallLogs] = useState<ChatCallLogItem[]>(INITIAL_CALL_LOGS)
   const [toast, setToast] = useState<string | null>(null)
 
+  const loadThreadsFromDb = useCallback(
+    async (uid: string) => {
+      const { data: memberships, error: memErr } = await supabase
+        .from('conversation_members')
+        .select('conversation_id, user_id')
+        .eq('user_id', uid)
+
+      if (memErr || !memberships?.length) return
+
+      const convIds = Array.from(
+        new Set(memberships.map((m) => (m as { conversation_id: string }).conversation_id))
+      )
+
+      const [{ data: convs }, { data: allMembers }] = await Promise.all([
+        supabase
+          .from('conversations')
+          .select('id, name, type, is_group, created_at')
+          .in('id', convIds)
+          .order('created_at', { ascending: false }),
+        supabase
+          .from('conversation_members')
+          .select('conversation_id, user_id')
+          .in('conversation_id', convIds),
+      ])
+
+      if (!convs?.length) return
+
+      const peerIds = Array.from(
+        new Set(
+          (allMembers ?? [])
+            .map((m) => (m as { user_id: string }).user_id)
+            .filter((id) => id && id !== uid)
+        )
+      )
+
+      const profileMap = new Map<string, { name: string; avatar: string | null }>()
+      if (peerIds.length) {
+        const { data: profs } = await supabase
+          .from('profiles')
+          .select('id, display_name, avatar_url')
+          .in('id', peerIds)
+
+        for (const p of profs ?? []) {
+          const row = p as {
+            id: string
+            display_name?: string | null
+            avatar_url?: string | null
+          }
+          const label = row.display_name?.trim() || 'ผู้ใช้'
+          profileMap.set(row.id, { name: label, avatar: row.avatar_url ?? null })
+        }
+      }
+
+      const membersByConv = new Map<string, string[]>()
+      for (const m of allMembers ?? []) {
+        const row = m as { conversation_id: string; user_id: string }
+        const list = membersByConv.get(row.conversation_id) ?? []
+        list.push(row.user_id)
+        membersByConv.set(row.conversation_id, list)
+      }
+
+      const mapped: ChatThreadItem[] = convs.map((c) => {
+        const row = c as {
+          id: string
+          name?: string | null
+          type?: string | null
+          is_group?: boolean | null
+        }
+        const isGroup = Boolean(row.is_group) || row.type === 'GROUP'
+        const peerId = !isGroup
+          ? (membersByConv.get(row.id) ?? []).find((id) => id !== uid) ?? null
+          : null
+        const peerProf = peerId ? profileMap.get(peerId) : null
+
+        const displayName = isGroup
+          ? row.name?.trim() || 'แชทกลุ่ม'
+          : peerProf?.name || row.name?.trim() || 'แชทส่วนตัว'
+
+        return {
+          id: row.id,
+          name: displayName,
+          role: isGroup ? 'GROUP' : 'DIRECT',
+          avatarText: displayName.slice(0, 1).toUpperCase() || 'C',
+          avatarBg: isGroup ? 'bg-emerald-700' : 'bg-slate-700',
+          unread: 0,
+          lastMessage: isGroup ? 'ห้องกลุ่ม' : 'แชทส่วนตัว',
+          lastTime: 'วันนี้',
+          online: true,
+        }
+      })
+
+      setThreads(mapped)
+    },
+    [supabase]
+  )
+
   useEffect(() => {
     if (typeof window === 'undefined') return
     let active = true
@@ -97,6 +193,10 @@ export default function ChatPage() {
       const u = data.user
       const uid = u?.id ?? 'guest-user'
       setUserId(uid)
+
+      if (u?.id) {
+        void loadThreadsFromDb(u.id)
+      }
 
       let dbName: string | null = null
       let dbAvatar: string | null = null
@@ -168,7 +268,7 @@ export default function ChatPage() {
                 {
                   id: rawThread,
                   name: peerName,
-                  role: '0000000000',
+                  role: 'DIRECT',
                   avatarText: peerName.slice(0, 1).toUpperCase(),
                   avatarBg: 'bg-slate-700',
                   unread: 0,
@@ -202,7 +302,7 @@ export default function ChatPage() {
       active = false
       window.removeEventListener('storage', onStorage)
     }
-  }, [supabase])
+  }, [supabase, loadThreadsFromDb])
 
   useEffect(() => {
     if (typeof window === 'undefined') return
@@ -268,7 +368,7 @@ export default function ChatPage() {
   }, [supabase, threadId, userId])
 
   const activeThread = useMemo(
-    () => threads.find((t) => t.id === threadId) ?? threads[0] ?? null,
+    () => threads.find((t) => t.id === threadId) ?? (threadId ? null : threads[0] ?? null),
     [threads, threadId]
   )
 
@@ -364,18 +464,21 @@ export default function ChatPage() {
     setThreads((prev) => prev.map((t) => (t.id === id ? { ...t, unread: 0 } : t)))
     setTab('chats')
     setMobileView('room')
+    if (userId && userId !== 'guest-user') {
+      void loadThreadsFromDb(userId)
+    }
   }
 
   const handleCreateThread = () => {
     const newId = `room-${Date.now().toString().slice(-4)}`
     const item: ChatThreadItem = {
       id: newId,
-      name: `Admin ${newId.slice(-2)}`,
-      role: '0000000000',
-      avatarText: 'A',
-      avatarBg: 'bg-slate-700',
+      name: `กลุ่ม ${newId.slice(-2)}`,
+      role: 'GROUP',
+      avatarText: 'ก',
+      avatarBg: 'bg-emerald-700',
       unread: 0,
-      lastMessage: 'สร้างห้องเรียบร้อย',
+      lastMessage: 'สร้างกลุ่มเรียบร้อย',
       lastTime: 'วันนี้',
       online: true,
     }
