@@ -84,6 +84,7 @@ export type LineTabViewsProps = {
   onSearchChange: (q: string) => void
   onSelectThread: (id: string) => void
   onCreateThread: () => void
+  onOpenAddFriend?: () => void
   onNotify: (msg: string) => void
 }
 
@@ -106,6 +107,7 @@ export function LineTabViews({
   onSearchChange,
   onSelectThread,
   onCreateThread,
+  onOpenAddFriend,
   onNotify,
 }: LineTabViewsProps) {
   const supabase = useMemo(() => createClient(), [])
@@ -221,7 +223,7 @@ export function LineTabViews({
           </button>
           <button
             type="button"
-            onClick={onCreateThread}
+            onClick={() => onOpenAddFriend?.()}
             aria-label="เพิ่มเพื่อน"
             className="p-1.5 rounded-full hover:bg-slate-100"
           >

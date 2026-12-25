@@ -120,6 +120,7 @@ export function ChatSidebar({
         onSearchChange={onSearchChange}
         onSelectThread={onSelectThread}
         onCreateThread={onCreateThread}
+        onOpenAddFriend={() => setAddFriendOpen(true)}
         onNotify={(msg) => onNotify?.(msg)}
       />
 
@@ -142,7 +143,6 @@ export function ChatSidebar({
         onNotify={(msg) => onNotify?.(msg)}
         onAdded={(friend) => {
           onNotify?.(`เพิ่ม ${friend.display_name || 'เพื่อน'} แล้ว`)
-          onCreateThread()
         }}
       />
 
