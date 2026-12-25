@@ -387,6 +387,69 @@ export default function ChatPage() {
     }
   }, [supabase, threadId, userId])
 
+  useEffect(() => {
+    if (!threadId || threadId.startsWith('room-')) return
+    let active = true
+    const currentThreadId = threadId
+
+    const loadRoomMessages = async () => {
+      const { data, error } = await supabase
+        .from('messages')
+        .select('id, thread_id, sender_id, sender_name, content, created_at')
+        .eq('thread_id', currentThreadId)
+        .order('created_at', { ascending: true })
+        .limit(100)
+
+      if (error || !active) return
+
+      const list: ChatMessageItem[] = (data ?? []).map((row) => {
+        const r = row as {
+          id: string
+          thread_id: string
+          sender_id?: string | null
+          sender_name?: string | null
+          content?: string | null
+          created_at?: string
+        }
+        return {
+          id: r.id,
+          thread_id: r.thread_id,
+          sender_id: r.sender_id || 'peer',
+          sender_name: r.sender_name || 'ผู้ใช้',
+          content: r.content || '',
+          kind: 'text',
+          created_at: r.created_at || new Date().toISOString(),
+          isMe: Boolean(userId && r.sender_id === userId),
+        }
+      })
+
+      setMessagesByThread((prev) => ({
+        ...prev,
+        [currentThreadId]: list,
+      }))
+
+      const last = list[list.length - 1]
+      if (last) {
+        setThreads((prev) =>
+          prev.map((t) => {
+            if (t.id !== currentThreadId) return t
+            const isGroup = t.role === 'GROUP'
+            const senderLabel = last.isMe ? 'คุณ' : last.sender_name || 'สมาชิก'
+            return {
+              ...t,
+              lastMessage: isGroup ? `${senderLabel}: ${last.content}` : last.content,
+              lastTime: formatTime(last.created_at),
+            }
+          })
+        )
+      }
+    }
+
+    void loadRoomMessages()
+    return () => {
+      active = false
+    }
+  }, [supabase, threadId, userId])
   const activeThread = useMemo(
     () => threads.find((t) => t.id === threadId) ?? (threadId ? null : threads[0] ?? null),
     [threads, threadId]

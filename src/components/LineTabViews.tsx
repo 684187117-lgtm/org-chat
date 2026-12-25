@@ -845,10 +845,6 @@ export function LineTabViews({
             />
           </div>
 
-          <div className="px-3 py-2 rounded-xl bg-rose-50 text-rose-700 text-xs flex items-center justify-between">
-            <span className="font-semibold">AD • ประกาศองค์กร / LAN</span>
-            <span className="text-[10px] opacity-75">สปอนเซอร์</span>
-          </div>
 
           <div className="divide-y divide-slate-100">
             {threads.map((t) => {
