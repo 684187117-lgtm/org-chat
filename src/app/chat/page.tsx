@@ -105,18 +105,17 @@ export default function ChatPage() {
       if (u?.id) {
         const { data: prof } = await supabase
           .from('profiles')
-          .select('display_name, full_name, avatar_url, role')
+          .select('display_name, avatar_url, role')
           .eq('id', u.id)
           .maybeSingle()
 
         if (prof) {
           const row = prof as {
             display_name?: string | null
-            full_name?: string | null
             avatar_url?: string | null
             role?: string | null
           }
-          dbName = row.display_name || row.full_name || null
+          dbName = row.display_name || null
           dbAvatar = row.avatar_url || null
           dbRole = row.role || null
         }
@@ -416,6 +415,7 @@ export default function ChatPage() {
           querySuffix={querySuffix}
           profileName={profileName}
           profileRole={profileRole}
+          isAdmin={isAdmin}
           profileAvatarUrl={profileAvatarUrl}
           todayCategory={todayCategory}
           canPostToday={canPostToday}
