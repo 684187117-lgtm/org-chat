@@ -94,6 +94,7 @@ export function ChatSidebar({
   }, [currentUserId, supabase])
 
   const unreadTotal = threads.reduce((sum, t) => sum + (t.unread || 0), 0)
+  const unreadBadgeText = unreadTotal > 99 ? '99+' : String(unreadTotal)
 
   return (
     <aside
@@ -122,31 +123,31 @@ export function ChatSidebar({
         onCreateThread={onCreateThread}
         onOpenAddFriend={() => setAddFriendOpen(true)}
         onStartChatWithFriend={async ({ id, name }) => {
-  const normalized = name.trim().toLowerCase()
-  const existing = threads.find(
-    (t) => t.name.trim().toLowerCase() === normalized
-  )
-  if (existing) {
-    onSelectThread(existing.id)
-    return
-  }
+          const normalized = name.trim().toLowerCase()
+          const existingDirect = threads.find(
+            (t) => t.role !== 'GROUP' && t.name.trim().toLowerCase() === normalized
+          )
+          if (existingDirect) {
+            onSelectThread(existingDirect.id)
+            return
+          }
 
-  if (!id) {
-    onNotify?.(`ยังไม่พบห้องแชทของ ${name}`)
-    return
-  }
+          if (!id) {
+            onNotify?.(`ยังไม่พบห้องแชทของ ${name}`)
+            return
+          }
 
-  const { data, error } = await supabase.rpc('get_or_create_dm', {
-    p_other_user_id: id,
-  })
+          const { data, error } = await supabase.rpc('get_or_create_dm', {
+            p_other_user_id: id,
+          })
 
-  if (error || !data) {
-    onNotify?.(`เปิดห้องแชทของ ${name} ไม่สำเร็จ: ${error?.message ?? 'ไม่พบห้อง'}`)
-    return
-  }
+          if (error || !data) {
+            onNotify?.(`เปิดห้องแชทของ ${name} ไม่สำเร็จ: ${error?.message ?? 'ไม่พบห้อง'}`)
+            return
+          }
 
-  onSelectThread(String(data))
-}}
+          onSelectThread(String(data))
+        }}
         onNotify={(msg) => onNotify?.(msg)}
       />
 
@@ -172,55 +173,78 @@ export function ChatSidebar({
         }}
       />
 
-      <nav className="h-14 px-1 border-t border-slate-200 bg-white grid grid-cols-4 items-center shrink-0 text-[10px]">
+      <nav
+        aria-label="แถบนำทางหลัก"
+        className="h-14 px-2 border-t border-slate-200 bg-white grid grid-cols-4 items-center shrink-0 text-[10px]"
+      >
         <button
           type="button"
           onClick={() => onChangeTab('home')}
-          className={`flex flex-col items-center justify-center py-1 ${
-            tab === 'home' ? 'text-slate-900 font-bold' : 'text-slate-500'
+          className={`flex flex-col items-center justify-center py-1 transition ${
+            tab === 'home' ? 'text-slate-950 font-semibold' : 'text-slate-400 hover:text-slate-700'
           }`}
         >
-          <Home className="w-4 h-4 mb-0.5" />
+          <Home
+            className="w-[22px] h-[22px] mb-0.5"
+            strokeWidth={tab === 'home' ? 2.5 : 1.75}
+            fill={tab === 'home' ? 'currentColor' : 'none'}
+          />
           <span>หน้าหลัก</span>
         </button>
 
         <button
           type="button"
           onClick={() => onChangeTab('chats')}
-          className={`relative flex flex-col items-center justify-center py-1 ${
-            tab === 'chats' ? 'text-slate-900 font-bold' : 'text-slate-500'
+          className={`relative flex flex-col items-center justify-center py-1 transition ${
+            tab === 'chats' ? 'text-slate-950 font-semibold' : 'text-slate-400 hover:text-slate-700'
           }`}
         >
-          <MessageCircle className="w-4 h-4 mb-0.5" />
+          <span className="relative inline-flex items-center justify-center">
+            <MessageCircle
+              className="w-[22px] h-[22px] mb-0.5"
+              strokeWidth={tab === 'chats' ? 2.5 : 1.75}
+              fill={tab === 'chats' ? 'currentColor' : 'none'}
+            />
+            {unreadTotal > 0 && (
+              <span className="absolute -top-1.5 -right-3 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-bold flex items-center justify-center leading-none">
+                {unreadBadgeText}
+              </span>
+            )}
+          </span>
           <span>แชท</span>
-          {unreadTotal > 0 && (
-            <span className="absolute top-0.5 right-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-bold leading-4">
-              {unreadTotal}
-            </span>
-          )}
         </button>
 
         <button
           type="button"
           onClick={() => onChangeTab('openchat')}
-          className={`relative flex flex-col items-center justify-center py-1 ${
-            tab === 'openchat' ? 'text-slate-900 font-bold' : 'text-slate-500'
+          className={`flex flex-col items-center justify-center py-1 transition ${
+            tab === 'openchat' ? 'text-slate-950 font-semibold' : 'text-slate-400 hover:text-slate-700'
           }`}
         >
-          <MessagesSquare className="w-4 h-4 mb-0.5" />
+          <MessagesSquare
+            className="w-[22px] h-[22px] mb-0.5"
+            strokeWidth={tab === 'openchat' ? 2.5 : 1.75}
+            fill={tab === 'openchat' ? 'currentColor' : 'none'}
+          />
           <span>โอเพนแชท</span>
         </button>
 
         <button
           type="button"
           onClick={() => onChangeTab('today')}
-          className={`relative flex flex-col items-center justify-center py-1 ${
-            tab === 'today' ? 'text-slate-900 font-bold' : 'text-slate-500'
+          className={`flex flex-col items-center justify-center py-1 transition ${
+            tab === 'today' ? 'text-slate-950 font-semibold' : 'text-slate-400 hover:text-slate-700'
           }`}
         >
-          <Calendar className="w-4 h-4 mb-0.5" />
+          <span className="relative inline-flex items-center justify-center">
+            <Calendar
+              className="w-[22px] h-[22px] mb-0.5"
+              strokeWidth={tab === 'today' ? 2.5 : 1.75}
+              fill={tab === 'today' ? 'currentColor' : 'none'}
+            />
+            <span className="absolute -top-0.5 -right-1 w-2 h-2 rounded-full bg-rose-500 ring-2 ring-white" />
+          </span>
           <span>TODAY</span>
-          <span className="absolute top-1 right-4 w-1.5 h-1.5 rounded-full bg-rose-500" />
         </button>
       </nav>
     </aside>

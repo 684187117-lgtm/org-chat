@@ -33,6 +33,8 @@ export type LineSidebarThreadItem = {
   role: string
   avatarText: string
   avatarBg: string
+  avatarUrl?: string | null
+  isGroup?: boolean
   unread: number
   lastMessage: string
   lastTime: string
@@ -70,6 +72,45 @@ function readFallbackAvatar(): string | null {
     if (v && v.trim()) return v.trim()
   }
   return null
+}
+
+function ThreadAvatar({
+  name,
+  avatarText,
+  avatarBg,
+  avatarUrl,
+  sizeClass = 'w-11 h-11 text-sm',
+}: {
+  name: string
+  avatarText: string
+  avatarBg: string
+  avatarUrl?: string | null
+  sizeClass?: string
+}) {
+  const [broken, setBroken] = useState(false)
+
+  useEffect(() => {
+    setBroken(false)
+  }, [avatarUrl])
+
+  if (avatarUrl && !broken) {
+    return (
+      <img
+        src={avatarUrl}
+        alt={name}
+        onError={() => setBroken(true)}
+        className={`${sizeClass} rounded-full object-cover shrink-0 ring-1 ring-slate-200`}
+      />
+    )
+  }
+
+  return (
+    <div
+      className={`${sizeClass} rounded-full ${avatarBg} text-white font-semibold flex items-center justify-center shrink-0`}
+    >
+      {avatarText}
+    </div>
+  )
 }
 
 export type LineTabViewsProps = {
@@ -228,8 +269,10 @@ export function LineTabViews({
             avatarBg:
               matchedThread?.avatarBg ??
               (idx % 2 === 0 ? 'bg-emerald-600' : 'bg-sky-600'),
+            avatarUrl: p.avatar_url ?? matchedThread?.avatarUrl ?? null,
+            isGroup: false,
             unread: matchedThread?.unread ?? 0,
-            lastMessage: matchedThread?.lastMessage ?? 'พร้อมสนทนา',
+            lastMessage: matchedThread?.lastMessage ?? '',
             lastTime: matchedThread?.lastTime ?? '',
           }
         })
@@ -256,11 +299,10 @@ export function LineTabViews({
   })
 
   const groupThreads = threads.filter(
-    (t) => /กลุ่ม|group/i.test(t.role || '') || /กลุ่ม/.test(t.name)
+    (t) => Boolean(t.isGroup) || /กลุ่ม|group/i.test(t.role || '') || /กลุ่ม/.test(t.name)
   )
   const threadDirects = threads.filter((t) => !groupThreads.some((g) => g.id === t.id))
 
-  // รวมเพื่อนจาก public.friendships เข้ากับห้องแชทที่มีอยู่ (กันซ้ำตามชื่อ)
   const directThreads: DirectoryFriendItem[] = useMemo(() => {
     const map = new Map<string, DirectoryFriendItem>()
     for (const f of dbFriends) {
@@ -271,6 +313,7 @@ export function LineTabViews({
       const existing = map.get(key)
       map.set(key, {
         ...t,
+        avatarUrl: t.avatarUrl ?? existing?.avatarUrl ?? null,
         friendUserId: existing?.friendUserId,
       })
     }
@@ -400,7 +443,7 @@ export function LineTabViews({
                 </div>
                 <div>
                   <div className="text-sm font-semibold text-slate-900">สร้างกลุ่ม</div>
-                  <div className="text-xs text-slate-400">สร้างกลุ่มใหม่เพื่อแชทกับเพื่อน</div>
+                  <div className="text-xs text-slate-400">ตั้งชื่อกลุ่มและเริ่มแชทกับเพื่อน</div>
                 </div>
               </button>
             )}
@@ -426,17 +469,18 @@ export function LineTabViews({
                     className="w-full py-2.5 px-2 flex items-center justify-between gap-3 text-left rounded-xl hover:bg-slate-50"
                   >
                     <div className="flex items-center gap-3 min-w-0">
-                      <div
-                        className={`w-11 h-11 rounded-full ${item.avatarBg} text-white font-semibold text-sm flex items-center justify-center shrink-0`}
-                      >
-                        {item.avatarText}
-                      </div>
+                      <ThreadAvatar
+                        name={item.name}
+                        avatarText={item.avatarText}
+                        avatarBg={item.avatarBg}
+                        avatarUrl={item.avatarUrl}
+                      />
                       <div className="min-w-0">
                         <div className="text-sm font-semibold text-slate-900 truncate">
                           {item.name}
                         </div>
-                        <div className="text-xs text-slate-400 truncate">
-                          {item.role || item.lastMessage || 'พร้อมสนทนา'}
+                        <div className="text-xs text-slate-500 truncate">
+                          {item.lastMessage || item.role || 'พร้อมสนทนา'}
                         </div>
                       </div>
                     </div>
@@ -463,14 +507,16 @@ export function LineTabViews({
                 </div>
 
                 <div className="flex flex-col items-center text-center gap-2 py-1">
-                  <div
-                    className={`w-16 h-16 rounded-full ${selectedFriend.avatarBg} text-white text-xl font-bold flex items-center justify-center`}
-                  >
-                    {selectedFriend.avatarText}
-                  </div>
+                  <ThreadAvatar
+                    name={selectedFriend.name}
+                    avatarText={selectedFriend.avatarText}
+                    avatarBg={selectedFriend.avatarBg}
+                    avatarUrl={selectedFriend.avatarUrl}
+                    sizeClass="w-16 h-16 text-xl"
+                  />
                   <div className="text-lg font-bold text-slate-900">{selectedFriend.name}</div>
                   <div className="text-xs text-slate-500">
-                    {selectedFriend.role || selectedFriend.lastMessage || 'สมาชิกในระบบ'}
+                    {selectedFriend.lastMessage || selectedFriend.role || 'สมาชิกในระบบ'}
                   </div>
                 </div>
 
@@ -485,19 +531,19 @@ export function LineTabViews({
                   <button
                     type="button"
                     onClick={() => {
-                const friend = selectedFriend
-                const targetId = friend.id
-                setSelectedFriend(null)
-                setShowFriendsDirectory(false)
-                if (!targetId.startsWith('friend:')) {
-                  onSelectThread(targetId)
-                } else if (onStartChatWithFriend) {
-                  const friendId = targetId.replace(/^friend:/, '')
-                  onStartChatWithFriend({ id: friendId, name: friend.name })
-                } else {
-                  onNotify(`ยังไม่พบห้องแชทของ ${friend.name}`)
-                }
-              }}
+                      const friend = selectedFriend
+                      const targetId = friend.id
+                      setSelectedFriend(null)
+                      setShowFriendsDirectory(false)
+                      if (!targetId.startsWith('friend:')) {
+                        onSelectThread(targetId)
+                      } else if (onStartChatWithFriend) {
+                        const friendId = targetId.replace(/^friend:/, '')
+                        onStartChatWithFriend({ id: friendId, name: friend.name })
+                      } else {
+                        onNotify(`ยังไม่พบห้องแชทของ ${friend.name}`)
+                      }
+                    }}
                     className="py-2.5 rounded-xl bg-[#06C755] text-white text-sm font-semibold flex items-center justify-center gap-1.5"
                   >
                     <MessageCircle className="w-4 h-4" />
@@ -807,6 +853,7 @@ export function LineTabViews({
           <div className="divide-y divide-slate-100">
             {threads.map((t) => {
               const active = t.id === activeThreadId
+              const subtitle = (t.lastMessage || '').trim() || 'ยังไม่มีข้อความ'
               return (
                 <button
                   key={t.id}
@@ -817,18 +864,23 @@ export function LineTabViews({
                   }`}
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <div
-                      className={`w-11 h-11 rounded-full ${t.avatarBg} text-white font-semibold text-sm flex items-center justify-center shrink-0`}
-                    >
-                      {t.avatarText}
-                    </div>
+                    <ThreadAvatar
+                      name={t.name}
+                      avatarText={t.avatarText}
+                      avatarBg={t.avatarBg}
+                      avatarUrl={t.avatarUrl}
+                    />
                     <div className="min-w-0">
-                      <div className="text-sm font-semibold text-slate-900 truncate">{t.name}</div>
-                      <div className="text-xs text-slate-400 truncate">{t.lastMessage}</div>
+                      <div className="text-[15px] font-semibold text-slate-900 truncate">
+                        {t.name}
+                      </div>
+                      <div className="text-[13px] text-slate-500 truncate">{subtitle}</div>
                     </div>
                   </div>
                   <div className="flex flex-col items-end gap-1 shrink-0">
-                    <span className="text-[10px] text-slate-400">{t.lastTime}</span>
+                    {t.lastTime && (
+                      <span className="text-[11px] text-slate-400">{t.lastTime}</span>
+                    )}
                     {t.unread > 0 && (
                       <span className="min-w-5 h-5 px-1.5 rounded-full bg-[#06C755] text-white text-[10px] font-bold flex items-center justify-center">
                         {t.unread}

@@ -20,9 +20,9 @@ const INITIAL_THREADS: ChatThreadItem[] = [
     role: 'DIRECT',
     avatarText: 'A',
     avatarBg: 'bg-slate-700',
-    unread: 1,
-    lastMessage: '0000000000',
-    lastTime: 'วันนี้',
+    unread: 0,
+    lastMessage: 'ยังไม่มีข้อความ',
+    lastTime: '',
     online: true,
     pinned: true,
   },
@@ -32,7 +32,7 @@ const INITIAL_CALL_LOGS: ChatCallLogItem[] = []
 
 function formatTime(isoOrDate?: string | Date) {
   const d = isoOrDate ? new Date(isoOrDate) : new Date()
-  if (Number.isNaN(d.getTime())) return '00:00'
+  if (Number.isNaN(d.getTime())) return ''
   return d.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })
 }
 
@@ -58,21 +58,7 @@ export default function ChatPage() {
   const [searchQuery, setSearchQuery] = useState('')
   const [mobileView, setMobileView] = useState<'list' | 'room'>('list')
 
-  const [messagesByThread, setMessagesByThread] = useState<Record<string, ChatMessageItem[]>>({
-    [INITIAL_THREADS[0].id]: [
-      {
-        id: 'm-init-1',
-        thread_id: INITIAL_THREADS[0].id,
-        sender_id: 'me',
-        sender_name: 'ฉัน',
-        content: '้สส่',
-        kind: 'text',
-        created_at: new Date().toISOString(),
-        isMe: true,
-      },
-    ],
-  })
-
+  const [messagesByThread, setMessagesByThread] = useState<Record<string, ChatMessageItem[]>>({})
   const [callLogs, setCallLogs] = useState<ChatCallLogItem[]>(INITIAL_CALL_LOGS)
   const [toast, setToast] = useState<string | null>(null)
 
@@ -89,16 +75,22 @@ export default function ChatPage() {
         new Set(memberships.map((m) => (m as { conversation_id: string }).conversation_id))
       )
 
-      const [{ data: convs }, { data: allMembers }] = await Promise.all([
+      const [{ data: convs }, { data: allMembers }, { data: recentMsgs }] = await Promise.all([
         supabase
           .from('conversations')
-          .select('id, name, type, is_group, created_at')
+          .select('id, name, type, is_group, avatar_url, created_at')
           .in('id', convIds)
           .order('created_at', { ascending: false }),
         supabase
           .from('conversation_members')
           .select('conversation_id, user_id')
           .in('conversation_id', convIds),
+        supabase
+          .from('messages')
+          .select('thread_id, sender_id, sender_name, content, created_at')
+          .in('thread_id', convIds)
+          .order('created_at', { ascending: false })
+          .limit(200),
       ])
 
       if (!convs?.length) return
@@ -124,8 +116,10 @@ export default function ChatPage() {
             display_name?: string | null
             avatar_url?: string | null
           }
-          const label = row.display_name?.trim() || 'ผู้ใช้'
-          profileMap.set(row.id, { name: label, avatar: row.avatar_url ?? null })
+          profileMap.set(row.id, {
+            name: row.display_name?.trim() || 'ผู้ใช้',
+            avatar: row.avatar_url ?? null,
+          })
         }
       }
 
@@ -137,22 +131,58 @@ export default function ChatPage() {
         membersByConv.set(row.conversation_id, list)
       }
 
+      const latestMsgByConv = new Map<
+        string,
+        { senderId?: string | null; senderName?: string | null; content: string; createdAt?: string }
+      >()
+      for (const msg of recentMsgs ?? []) {
+        const row = msg as {
+          thread_id: string
+          sender_id?: string | null
+          sender_name?: string | null
+          content?: string | null
+          created_at?: string
+        }
+        if (!row.thread_id || latestMsgByConv.has(row.thread_id)) continue
+        latestMsgByConv.set(row.thread_id, {
+          senderId: row.sender_id,
+          senderName: row.sender_name,
+          content: (row.content || '').trim(),
+          createdAt: row.created_at,
+        })
+      }
+
       const mapped: ChatThreadItem[] = convs.map((c) => {
         const row = c as {
           id: string
           name?: string | null
           type?: string | null
           is_group?: boolean | null
+          avatar_url?: string | null
         }
         const isGroup = Boolean(row.is_group) || row.type === 'GROUP'
-        const peerId = !isGroup
-          ? (membersByConv.get(row.id) ?? []).find((id) => id !== uid) ?? null
-          : null
+        const memberIds = membersByConv.get(row.id) ?? []
+        const peerId = !isGroup ? memberIds.find((id) => id !== uid) ?? null : null
         const peerProf = peerId ? profileMap.get(peerId) : null
 
         const displayName = isGroup
-          ? row.name?.trim() || 'แชทกลุ่ม'
-          : peerProf?.name || row.name?.trim() || 'แชทส่วนตัว'
+          ? row.name?.trim() || 'กลุ่มไม่มีชื่อ'
+          : peerProf?.name || row.name?.trim() || 'ผู้ใช้'
+
+        const avatarUrl = isGroup
+          ? row.avatar_url ?? null
+          : peerProf?.avatar ?? row.avatar_url ?? null
+
+        const latest = latestMsgByConv.get(row.id)
+        const senderLabel = latest?.senderId === uid
+          ? 'คุณ'
+          : latest?.senderName?.trim() || (latest?.senderId ? profileMap.get(latest.senderId)?.name : null) || 'สมาชิก'
+
+        const lastMessage = latest?.content
+          ? isGroup
+            ? `${senderLabel}: ${latest.content}`
+            : latest.content
+          : ''
 
         return {
           id: row.id,
@@ -160,11 +190,13 @@ export default function ChatPage() {
           role: isGroup ? 'GROUP' : 'DIRECT',
           avatarText: displayName.slice(0, 1).toUpperCase() || 'C',
           avatarBg: isGroup ? 'bg-emerald-700' : 'bg-slate-700',
+          avatarUrl,
+          isGroup,
           unread: 0,
-          lastMessage: isGroup ? 'ห้องกลุ่ม' : 'แชทส่วนตัว',
-          lastTime: 'วันนี้',
+          lastMessage,
+          lastTime: latest?.createdAt ? formatTime(latest.createdAt) : '',
           online: true,
-        }
+        } as ChatThreadItem
       })
 
       setThreads(mapped)
@@ -221,19 +253,13 @@ export default function ChatPage() {
         }
       }
 
-      const metaName =
+      const resolvedRole = dbRole || (u?.app_metadata?.role as string | undefined) || null
+      const resolvedName =
+        dbName ||
         (u?.user_metadata?.full_name as string | undefined) ||
-        (u?.user_metadata?.name as string | undefined) ||
-        null
-      const metaAvatar = (u?.user_metadata?.avatar_url as string | undefined) || null
-      const metaRole =
-        (u?.app_metadata?.role as string | undefined) ||
-        (u?.user_metadata?.role as string | undefined) ||
-        null
-
-      const resolvedRole = dbRole || metaRole || null
-      const resolvedName = dbName || metaName || u?.email?.split('@')[0] || 'Td01'
-      const resolvedAvatar = dbAvatar || metaAvatar || localAvatar || null
+        u?.email?.split('@')[0] ||
+        'Td01'
+      const resolvedAvatar = dbAvatar || localAvatar || null
 
       if (!active) return
       setProfileRole(resolvedRole)
@@ -250,12 +276,7 @@ export default function ChatPage() {
 
     queueMicrotask(() => {
       if (!active) return
-      if (
-        rawTab === 'home' ||
-        rawTab === 'chats' ||
-        rawTab === 'openchat' ||
-        rawTab === 'today'
-      ) {
+      if (rawTab === 'home' || rawTab === 'chats' || rawTab === 'openchat' || rawTab === 'today') {
         setTab(rawTab)
       }
 
@@ -272,8 +293,8 @@ export default function ChatPage() {
                   avatarText: peerName.slice(0, 1).toUpperCase(),
                   avatarBg: 'bg-slate-700',
                   unread: 0,
-                  lastMessage: '0000000000',
-                  lastTime: 'วันนี้',
+                  lastMessage: '',
+                  lastTime: '',
                   online: true,
                 },
                 ...prev,
@@ -287,20 +308,8 @@ export default function ChatPage() {
     })
 
     void syncSessionAndProfile()
-
-    const onStorage = (e: StorageEvent) => {
-      if (
-        e.key === 'org_profile_avatar_v1' ||
-        e.key === 'org_avatar_url' ||
-        e.key === 'profile_avatar_url'
-      ) {
-        setProfileAvatarUrl(e.newValue)
-      }
-    }
-    window.addEventListener('storage', onStorage)
     return () => {
       active = false
-      window.removeEventListener('storage', onStorage)
     }
   }, [supabase, loadThreadsFromDb])
 
@@ -334,23 +343,21 @@ export default function ChatPage() {
             created_at?: string
           }
           if (!row?.id || !row.content) return
-          const msgId = row.id
-          const msgContent = row.content
           const isMe = Boolean(userId && row.sender_id === userId)
 
           setMessagesByThread((prev) => {
-            const list: ChatMessageItem[] = prev[currentThreadId] ?? []
-            if (list.some((m) => m.id === msgId)) return prev
+            const list = prev[currentThreadId] ?? []
+            if (list.some((m) => m.id === row.id)) return prev
             return {
               ...prev,
               [currentThreadId]: [
                 ...list,
                 {
-                  id: msgId,
+                  id: row.id!,
                   thread_id: currentThreadId,
                   sender_id: row.sender_id || 'peer',
-                  sender_name: row.sender_name || 'Admin',
-                  content: msgContent,
+                  sender_name: row.sender_name || 'ผู้ใช้',
+                  content: row.content!,
                   kind: 'text',
                   created_at: row.created_at || new Date().toISOString(),
                   isMe,
@@ -358,6 +365,19 @@ export default function ChatPage() {
               ],
             }
           })
+
+          setThreads((prev) =>
+            prev.map((t) => {
+              if (t.id !== currentThreadId) return t
+              const isGroup = t.role === 'GROUP'
+              const senderLabel = isMe ? 'คุณ' : row.sender_name || 'สมาชิก'
+              return {
+                ...t,
+                lastMessage: isGroup ? `${senderLabel}: ${row.content}` : row.content!,
+                lastTime: formatTime(row.created_at),
+              }
+            })
+          )
         }
       )
       .subscribe()
@@ -401,7 +421,7 @@ export default function ChatPage() {
         id: `local-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         thread_id: activeThread.id,
         sender_id: userId || 'guest-user',
-        sender_name: 'ฉัน',
+        sender_name: profileName || 'ฉัน',
         content: trimmed,
         kind,
         created_at: nowIso,
@@ -413,12 +433,13 @@ export default function ChatPage() {
         [activeThread.id]: [...(prev[activeThread.id] ?? []), localMsg],
       }))
 
+      const previewText = kind === 'sticker' ? `สติกเกอร์ ${trimmed}` : trimmed
       setThreads((prev) =>
         prev.map((t) =>
           t.id === activeThread.id
             ? {
                 ...t,
-                lastMessage: kind === 'sticker' ? `สติกเกอร์ ${trimmed}` : trimmed,
+                lastMessage: t.role === 'GROUP' ? `คุณ: ${previewText}` : previewText,
                 lastTime: formatTime(nowIso),
                 unread: 0,
               }
@@ -430,14 +451,14 @@ export default function ChatPage() {
         await supabase.from('messages').insert({
           thread_id: activeThread.id,
           sender_id: userId || 'guest-user',
-          sender_name: 'ฉัน',
+          sender_name: profileName || 'ฉัน',
           content: trimmed,
         })
       } catch {
         // fallback local-only
       }
     },
-    [activeThread, supabase, userId]
+    [activeThread, profileName, supabase, userId]
   )
 
   const handleStartCall = useCallback(
@@ -470,16 +491,22 @@ export default function ChatPage() {
   }
 
   const handleCreateThread = () => {
+    const groupName =
+      typeof window !== 'undefined'
+        ? window.prompt('ตั้งชื่อกลุ่มแชท')?.trim() || ''
+        : ''
+    if (!groupName) return
+
     const newId = `room-${Date.now().toString().slice(-4)}`
     const item: ChatThreadItem = {
       id: newId,
-      name: `กลุ่ม ${newId.slice(-2)}`,
+      name: groupName,
       role: 'GROUP',
-      avatarText: 'ก',
+      avatarText: groupName.slice(0, 1).toUpperCase() || 'ก',
       avatarBg: 'bg-emerald-700',
       unread: 0,
       lastMessage: 'สร้างกลุ่มเรียบร้อย',
-      lastTime: 'วันนี้',
+      lastTime: formatTime(),
       online: true,
     }
     setThreads((prev) => [item, ...prev])
