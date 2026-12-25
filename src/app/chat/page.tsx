@@ -49,6 +49,11 @@ export default function ChatPage() {
   const [profileRole, setProfileRole] = useState<string | null>(null)
   const [profileAvatarUrl, setProfileAvatarUrl] = useState<string | null>(null)
 
+  const isAdmin = useMemo(() => {
+    const normalized = (profileRole || '').trim().toLowerCase()
+    return normalized === 'admin' || normalized === 'super_admin' || normalized === 'owner'
+  }, [profileRole])
+
   const [threads, setThreads] = useState<ChatThreadItem[]>(INITIAL_THREADS)
   const [searchQuery, setSearchQuery] = useState('')
   const [mobileView, setMobileView] = useState<'list' | 'room'>('list')
