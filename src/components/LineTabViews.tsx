@@ -92,6 +92,7 @@ export type LineTabViewsProps = {
   onSelectThread: (id: string) => void
   onCreateThread: () => void
   onOpenAddFriend?: () => void
+  onStartChatWithFriend?: (friend: { id: string; name: string }) => void
   onNotify: (msg: string) => void
 }
 
@@ -115,6 +116,7 @@ export function LineTabViews({
   onSelectThread,
   onCreateThread,
   onOpenAddFriend,
+  onStartChatWithFriend,
   onNotify,
 }: LineTabViewsProps) {
   const supabase = useMemo(() => createClient(), [])
