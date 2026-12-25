@@ -8,9 +8,11 @@ import {
   Bell,
   Bookmark,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   Gift,
   Lock,
+  MessageCircle,
   MessageSquarePlus,
   Music,
   Plus,
@@ -20,6 +22,7 @@ import {
   Smile,
   Sparkles,
   UserPlus,
+  X,
 } from 'lucide-react'
 
 export type LineTabKey = 'home' | 'chats' | 'openchat' | 'today'
@@ -118,6 +121,11 @@ export function LineTabViews({
   const [draftTitle, setDraftTitle] = useState('')
   const [draftBody, setDraftBody] = useState('')
 
+  const [showFriendsDirectory, setShowFriendsDirectory] = useState(false)
+  const [directoryTab, setDirectoryTab] = useState<'friends' | 'groups'>('friends')
+  const [friendFilter, setFriendFilter] = useState('')
+  const [selectedFriend, setSelectedFriend] = useState<LineSidebarThreadItem | null>(null)
+
   useEffect(() => {
     let active = true
     let timerId: number | null = null
@@ -179,6 +187,27 @@ export function LineTabViews({
     return p.title.toLowerCase().includes(q) || p.body.toLowerCase().includes(q)
   })
 
+  const groupThreads = threads.filter((t) => /กลุ่ม|group/i.test(t.role || '') || /กลุ่ม/.test(t.name))
+  const directThreads = threads.filter((t) => !groupThreads.some((g) => g.id === t.id))
+  const sourceList = directoryTab === 'friends' ? directThreads : groupThreads
+
+  const filteredDirectory = sourceList.filter((t) => {
+    const q = friendFilter.trim().toLowerCase()
+    if (!q) return true
+    return (
+      t.name.toLowerCase().includes(q) ||
+      (t.role || '').toLowerCase().includes(q) ||
+      (t.lastMessage || '').toLowerCase().includes(q)
+    )
+  })
+
+  const openDirectory = (initialTab: 'friends' | 'groups') => {
+    setFriendFilter('')
+    setSelectedFriend(null)
+    setDirectoryTab(initialTab)
+    setShowFriendsDirectory(true)
+  }
+
   const handleSubmitPost = (e: React.FormEvent) => {
     e.preventDefault()
     if (!canPostToday) {
@@ -200,6 +229,192 @@ export function LineTabViews({
   }
 
   if (tab === 'home') {
+    if (showFriendsDirectory) {
+      return (
+        <div className="relative flex-1 min-h-0 overflow-y-auto bg-white">
+          <div className="sticky top-0 z-10 bg-white border-b border-slate-100">
+            <div className="h-12 px-3 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedFriend(null)
+                    setShowFriendsDirectory(false)
+                  }}
+                  aria-label="กลับไปหน้าหลัก"
+                  className="p-1.5 rounded-full hover:bg-slate-100 text-slate-800"
+                >
+                  <ChevronLeft className="w-5 h-5" />
+                </button>
+                <div className="text-base font-bold text-slate-900 truncate">รายชื่อเพื่อน</div>
+              </div>
+              <button
+                type="button"
+                onClick={() => onOpenAddFriend?.()}
+                className="px-2.5 py-1.5 rounded-lg bg-[#06C755] text-white text-xs font-semibold flex items-center gap-1 shrink-0"
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+                <span>เพิ่มเพื่อน</span>
+              </button>
+            </div>
+
+            <div className="px-4 flex items-center gap-5 text-sm">
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedFriend(null)
+                  setDirectoryTab('friends')
+                }}
+                className={`pb-2 border-b-2 ${
+                  directoryTab === 'friends'
+                    ? 'border-slate-900 font-bold text-slate-900'
+                    : 'border-transparent text-slate-400'
+                }`}
+              >
+                เพื่อน ({directThreads.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedFriend(null)
+                  setDirectoryTab('groups')
+                }}
+                className={`pb-2 border-b-2 ${
+                  directoryTab === 'groups'
+                    ? 'border-slate-900 font-bold text-slate-900'
+                    : 'border-transparent text-slate-400'
+                }`}
+              >
+                กลุ่ม ({groupThreads.length})
+              </button>
+            </div>
+          </div>
+
+          <div className="p-3 space-y-3">
+            <div className="relative">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                value={friendFilter}
+                onChange={(e) => setFriendFilter(e.target.value)}
+                placeholder="ค้นหาด้วยชื่อ"
+                className="w-full pl-10 pr-3 py-2 rounded-xl bg-slate-100 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none"
+              />
+            </div>
+
+            {directoryTab === 'groups' && (
+              <button
+                type="button"
+                onClick={onCreateThread}
+                className="w-full py-2.5 px-3 rounded-xl bg-slate-50 hover:bg-slate-100 flex items-center gap-3 text-left"
+              >
+                <div className="w-10 h-10 rounded-full bg-slate-200 text-slate-700 flex items-center justify-center shrink-0">
+                  <Plus className="w-5 h-5" />
+                </div>
+                <div>
+                  <div className="text-sm font-semibold text-slate-900">สร้างกลุ่ม</div>
+                  <div className="text-xs text-slate-400">สร้างกลุ่มใหม่เพื่อแชทกับเพื่อน</div>
+                </div>
+              </button>
+            )}
+
+            {filteredDirectory.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-slate-200 p-6 text-center space-y-2">
+                <div className="text-sm font-semibold text-slate-800">
+                  {directoryTab === 'friends' ? 'ไม่พบรายชื่อเพื่อน' : 'ยังไม่มีกลุ่ม'}
+                </div>
+                <div className="text-xs text-slate-400">
+                  {directoryTab === 'friends'
+                    ? 'ลองเปลี่ยนคำค้นหา หรือกดปุ่มเพิ่มเพื่อนด้านบน'
+                    : 'กดปุ่มสร้างกลุ่มด้านบนเพื่อเริ่มห้องกลุ่ม'}
+                </div>
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-100">
+                {filteredDirectory.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setSelectedFriend(item)}
+                    className="w-full py-2.5 px-2 flex items-center justify-between gap-3 text-left rounded-xl hover:bg-slate-50"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div
+                        className={`w-11 h-11 rounded-full ${item.avatarBg} text-white font-semibold text-sm flex items-center justify-center shrink-0`}
+                      >
+                        {item.avatarText}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-sm font-semibold text-slate-900 truncate">
+                          {item.name}
+                        </div>
+                        <div className="text-xs text-slate-400 truncate">
+                          {item.role || item.lastMessage || 'พร้อมสนทนา'}
+                        </div>
+                      </div>
+                    </div>
+                    <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {selectedFriend && (
+            <div className="fixed inset-0 z-30 bg-black/50 flex items-end sm:items-center justify-center p-4">
+              <div className="w-full max-w-sm rounded-3xl bg-white p-5 space-y-4 shadow-xl">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-slate-400">โปรไฟล์</span>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedFriend(null)}
+                    aria-label="ปิดโปรไฟล์"
+                    className="p-1.5 rounded-full hover:bg-slate-100 text-slate-600"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="flex flex-col items-center text-center gap-2 py-1">
+                  <div
+                    className={`w-16 h-16 rounded-full ${selectedFriend.avatarBg} text-white text-xl font-bold flex items-center justify-center`}
+                  >
+                    {selectedFriend.avatarText}
+                  </div>
+                  <div className="text-lg font-bold text-slate-900">{selectedFriend.name}</div>
+                  <div className="text-xs text-slate-500">
+                    {selectedFriend.role || selectedFriend.lastMessage || 'สมาชิกในระบบ'}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedFriend(null)}
+                    className="py-2.5 rounded-xl border border-slate-200 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                  >
+                    ปิด
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const targetId = selectedFriend.id
+                      setSelectedFriend(null)
+                      setShowFriendsDirectory(false)
+                      onSelectThread(targetId)
+                    }}
+                    className="py-2.5 rounded-xl bg-[#06C755] text-white text-sm font-semibold flex items-center justify-center gap-1.5"
+                  >
+                    <MessageCircle className="w-4 h-4" />
+                    <span>แชท</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )
+    }
+
     return (
       <div className="flex-1 min-h-0 overflow-y-auto bg-white">
         <div className="sticky top-0 z-10 h-12 px-4 bg-white flex items-center justify-end gap-2.5 text-slate-800">
@@ -296,7 +511,7 @@ export function LineTabViews({
               <span className="font-bold text-slate-900">รายชื่อเพื่อน</span>
               <button
                 type="button"
-                onClick={() => onChangeTab('chats')}
+                onClick={() => openDirectory('friends')}
                 className="text-slate-400 hover:text-slate-700"
               >
                 ดูทั้งหมด
@@ -305,7 +520,7 @@ export function LineTabViews({
 
             <button
               type="button"
-              onClick={() => threads[0] && onSelectThread(threads[0].id)}
+              onClick={() => openDirectory('friends')}
               className="w-full flex items-center justify-between py-1.5 hover:bg-slate-50 rounded-xl text-left"
             >
               <div className="flex items-center gap-3 min-w-0">
@@ -315,18 +530,18 @@ export function LineTabViews({
                 <div className="min-w-0">
                   <div className="text-sm font-semibold text-slate-900">เพื่อน</div>
                   <div className="text-xs text-slate-400 truncate">
-                    {threads.map((t) => t.name).join(', ')}
+                    {directThreads.map((t) => t.name).join(', ')}
                   </div>
                 </div>
               </div>
               <span className="text-xs text-slate-400 flex items-center gap-0.5 shrink-0">
-                {threads.length} <ChevronRight className="w-4 h-4" />
+                {directThreads.length} <ChevronRight className="w-4 h-4" />
               </span>
             </button>
 
             <button
               type="button"
-              onClick={onCreateThread}
+              onClick={() => openDirectory('groups')}
               className="w-full flex items-center justify-between py-1.5 hover:bg-slate-50 rounded-xl text-left"
             >
               <div className="flex items-center gap-3 min-w-0">
@@ -335,11 +550,15 @@ export function LineTabViews({
                 </div>
                 <div className="min-w-0">
                   <div className="text-sm font-semibold text-slate-900">กลุ่ม</div>
-                  <div className="text-xs text-slate-400 truncate">ห้องสนทนากลุ่ม</div>
+                  <div className="text-xs text-slate-400 truncate">
+                    {groupThreads.length > 0
+                      ? groupThreads.map((t) => t.name).join(', ')
+                      : 'ห้องสนทนากลุ่ม'}
+                  </div>
                 </div>
               </div>
               <span className="text-xs text-slate-400 flex items-center gap-0.5 shrink-0">
-                0 <ChevronRight className="w-4 h-4" />
+                {groupThreads.length} <ChevronRight className="w-4 h-4" />
               </span>
             </button>
           </div>
@@ -444,7 +663,10 @@ export function LineTabViews({
             </button>
             <button
               type="button"
-              onClick={() => onChangeTab('home')}
+              onClick={() => {
+                openDirectory('friends')
+                onChangeTab('home')
+              }}
               className="text-lg font-medium text-slate-400 hover:text-slate-700"
             >
               เพื่อน
