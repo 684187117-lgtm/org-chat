@@ -126,6 +126,15 @@ export function AddFriendModal({
       })
 
       if (error) {
+        if (error.code === '23505') {
+          setAddedIds((prev) =>
+            prev.includes(person.id) ? prev : [...prev, person.id]
+          )
+          onAdded?.(person)
+          onNotify?.(`${person.display_name || 'ผู้ใช้'} เป็นเพื่อนกันอยู่แล้ว`)
+          return
+        }
+
         setErrorMsg('เพิ่มเพื่อนไม่สำเร็จ: ' + error.message)
         return
       }
