@@ -1,7 +1,8 @@
 'use client'
 
+import Link from 'next/link'
 import { useEffect, useMemo, useState } from 'react'
-import { Calendar, Home, MessageCircle, MessagesSquare } from 'lucide-react'
+import { Calendar, Home, MessageCircle, MessagesSquare, ShieldCheck } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { AddFriendModal } from '@/components/AddFriendModal'
 import {
@@ -34,6 +35,7 @@ type ChatSidebarProps = {
   currentUserId?: string | null
   profileName?: string
   profileRole?: string | null
+  isAdmin?: boolean
   profileStatus?: string
   profileAvatarUrl?: string | null
   todayCategory?: string
@@ -59,6 +61,7 @@ export function ChatSidebar({
   currentUserId = null,
   profileName = 'Supachok',
   profileRole = null,
+  isAdmin = false,
   profileStatus = 'ใส่ข้อความสถานะ',
   profileAvatarUrl = null,
   todayCategory = 'TOP',
@@ -119,6 +122,18 @@ export function ChatSidebar({
         onCreateThread={onCreateThread}
         onNotify={(msg) => onNotify?.(msg)}
       />
+
+      {isAdmin && (
+        <div className="px-3 py-1.5 border-t border-slate-200 bg-slate-50 flex items-center justify-between shrink-0">
+          <Link
+            href="/admin"
+            className="w-full flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-md bg-slate-900 text-white text-xs font-medium hover:bg-slate-800 transition"
+          >
+            <ShieldCheck className="w-3.5 h-3.5" />
+            <span>Admin Panel</span>
+          </Link>
+        </div>
+      )}
 
       <AddFriendModal
         open={addFriendOpen}
