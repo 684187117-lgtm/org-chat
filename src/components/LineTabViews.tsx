@@ -485,15 +485,19 @@ export function LineTabViews({
                   <button
                     type="button"
                     onClick={() => {
-                      const targetId = selectedFriend.id
-                      setSelectedFriend(null)
-                      setShowFriendsDirectory(false)
-                      if (targetId.startsWith('friend:')) {
-                        onCreateThread()
-                      } else {
-                        onSelectThread(targetId)
-                      }
-                    }}
+                const friend = selectedFriend
+                const targetId = friend.id
+                setSelectedFriend(null)
+                setShowFriendsDirectory(false)
+                if (!targetId.startsWith('friend:')) {
+                  onSelectThread(targetId)
+                } else if (onStartChatWithFriend) {
+                  const friendId = targetId.replace(/^friend:/, '')
+                  onStartChatWithFriend({ id: friendId, name: friend.name })
+                } else {
+                  onNotify(`ยังไม่พบห้องแชทของ ${friend.name}`)
+                }
+              }}
                     className="py-2.5 rounded-xl bg-[#06C755] text-white text-sm font-semibold flex items-center justify-center gap-1.5"
                   >
                     <MessageCircle className="w-4 h-4" />
