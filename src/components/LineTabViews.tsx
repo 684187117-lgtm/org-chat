@@ -40,6 +40,10 @@ export type LineSidebarThreadItem = {
   pinned?: boolean
 }
 
+type DirectoryFriendItem = LineSidebarThreadItem & {
+  friendUserId?: string
+}
+
 export type TodayAnnouncementItem = {
   id: string
   category: string
@@ -124,7 +128,8 @@ export function LineTabViews({
   const [showFriendsDirectory, setShowFriendsDirectory] = useState(false)
   const [directoryTab, setDirectoryTab] = useState<'friends' | 'groups'>('friends')
   const [friendFilter, setFriendFilter] = useState('')
-  const [selectedFriend, setSelectedFriend] = useState<LineSidebarThreadItem | null>(null)
+  const [selectedFriend, setSelectedFriend] = useState<DirectoryFriendItem | null>(null)
+  const [dbFriends, setDbFriends] = useState<DirectoryFriendItem[]>([])
 
   useEffect(() => {
     let active = true
@@ -178,6 +183,67 @@ export function LineTabViews({
     }
   }, [profileAvatarUrl, supabase, tab])
 
+  useEffect(() => {
+    if (!showFriendsDirectory && tab !== 'home') return
+    let active = true
+
+    const loadFriendships = async () => {
+      try {
+        const { data: authData } = await supabase.auth.getUser()
+        const uid = authData.user?.id
+        if (!uid) return
+
+        const { data: rows, error } = await supabase
+          .from('friendships')
+          .select('friend_id')
+          .eq('user_id', uid)
+
+        if (error || !active) return
+        const friendIds = Array.from(
+          new Set((rows ?? []).map((r) => r.friend_id).filter(Boolean))
+        )
+        if (friendIds.length === 0) {
+          setDbFriends([])
+          return
+        }
+
+        const { data: profiles } = await supabase
+          .from('profiles')
+          .select('id, display_name, phone_number, avatar_url')
+          .in('id', friendIds)
+
+        if (!active) return
+
+        const mapped: DirectoryFriendItem[] = (profiles ?? []).map((p, idx) => {
+          const name = p.display_name || 'ผู้ใช้'
+          const matchedThread = threads.find((t) => t.name === name)
+          return {
+            id: matchedThread?.id ?? `friend:${p.id}`,
+            friendUserId: p.id,
+            name,
+            role: p.phone_number || 'เพื่อนในบัญชี',
+            avatarText: name.slice(0, 1).toUpperCase(),
+            avatarBg:
+              matchedThread?.avatarBg ??
+              (idx % 2 === 0 ? 'bg-emerald-600' : 'bg-sky-600'),
+            unread: matchedThread?.unread ?? 0,
+            lastMessage: matchedThread?.lastMessage ?? 'พร้อมสนทนา',
+            lastTime: matchedThread?.lastTime ?? '',
+          }
+        })
+
+        setDbFriends(mapped)
+      } catch {
+        // ignore fetch errors so UI stays usable
+      }
+    }
+
+    void loadFriendships()
+    return () => {
+      active = false
+    }
+  }, [showFriendsDirectory, supabase, tab, threads])
+
   const avatarSrc = profileAvatarUrl || fallbackAvatar
 
   const visibleTodayPosts = todayPosts.filter((p) => {
@@ -187,8 +253,28 @@ export function LineTabViews({
     return p.title.toLowerCase().includes(q) || p.body.toLowerCase().includes(q)
   })
 
-  const groupThreads = threads.filter((t) => /กลุ่ม|group/i.test(t.role || '') || /กลุ่ม/.test(t.name))
-  const directThreads = threads.filter((t) => !groupThreads.some((g) => g.id === t.id))
+  const groupThreads = threads.filter(
+    (t) => /กลุ่ม|group/i.test(t.role || '') || /กลุ่ม/.test(t.name)
+  )
+  const threadDirects = threads.filter((t) => !groupThreads.some((g) => g.id === t.id))
+
+  // รวมเพื่อนจาก public.friendships เข้ากับห้องแชทที่มีอยู่ (กันซ้ำตามชื่อ)
+  const directThreads: DirectoryFriendItem[] = useMemo(() => {
+    const map = new Map<string, DirectoryFriendItem>()
+    for (const f of dbFriends) {
+      map.set(f.name.toLowerCase(), f)
+    }
+    for (const t of threadDirects) {
+      const key = t.name.toLowerCase()
+      const existing = map.get(key)
+      map.set(key, {
+        ...t,
+        friendUserId: existing?.friendUserId,
+      })
+    }
+    return Array.from(map.values())
+  }, [dbFriends, threadDirects])
+
   const sourceList = directoryTab === 'friends' ? directThreads : groupThreads
 
   const filteredDirectory = sourceList.filter((t) => {
@@ -400,7 +486,11 @@ export function LineTabViews({
                       const targetId = selectedFriend.id
                       setSelectedFriend(null)
                       setShowFriendsDirectory(false)
-                      onSelectThread(targetId)
+                      if (targetId.startsWith('friend:')) {
+                        onCreateThread()
+                      } else {
+                        onSelectThread(targetId)
+                      }
                     }}
                     className="py-2.5 rounded-xl bg-[#06C755] text-white text-sm font-semibold flex items-center justify-center gap-1.5"
                   >
