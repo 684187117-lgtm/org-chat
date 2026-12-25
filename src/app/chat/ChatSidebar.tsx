@@ -121,6 +121,17 @@ export function ChatSidebar({
         onSelectThread={onSelectThread}
         onCreateThread={onCreateThread}
         onOpenAddFriend={() => setAddFriendOpen(true)}
+        onStartChatWithFriend={({ name }) => {
+          const normalized = name.trim().toLowerCase()
+          const existing = threads.find(
+            (t) => t.name.trim().toLowerCase() === normalized
+          )
+          if (existing) {
+            onSelectThread(existing.id)
+            return
+          }
+          onNotify?.(`ยังไม่มีห้องแชทของ ${name} — ลองค้นหาห้องในหน้าแชทหรือสร้างห้องใหม่`)
+        }}
         onNotify={(msg) => onNotify?.(msg)}
       />
 
