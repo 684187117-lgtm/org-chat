@@ -36,6 +36,17 @@ function formatTime(isoOrDate?: string | Date) {
   return d.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })
 }
 
+function get24hCutoffIso() {
+  return new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()
+}
+
+function mapKindToDbType(kind: ChatMessageItem['kind']): string {
+  const value = String(kind)
+  if (value === 'image') return 'IMAGE'
+  if (value === 'file') return 'FILE'
+  return 'TEXT'
+}
+
 export default function ChatPage() {
   const supabase = useMemo(() => createClient(), [])
 
@@ -75,6 +86,8 @@ export default function ChatPage() {
         new Set(memberships.map((m) => (m as { conversation_id: string }).conversation_id))
       )
 
+      const cutoffIso = get24hCutoffIso()
+
       const [{ data: convs }, { data: allMembers }, { data: recentMsgs }] = await Promise.all([
         supabase
           .from('conversations')
@@ -87,20 +100,26 @@ export default function ChatPage() {
           .in('conversation_id', convIds),
         supabase
           .from('messages')
-          .select('thread_id, sender_id, sender_name, content, created_at')
-          .in('thread_id', convIds)
+          .select('conversation_id, sender_id, type, content, created_at')
+          .in('conversation_id', convIds)
+          .gte('created_at', cutoffIso)
           .order('created_at', { ascending: false })
           .limit(200),
       ])
 
       if (!convs?.length) return
 
+      const senderIdsFromMsgs = (recentMsgs ?? [])
+        .map((m) => (m as { sender_id?: string | null }).sender_id)
+        .filter((id): id is string => Boolean(id))
+
       const peerIds = Array.from(
-        new Set(
-          (allMembers ?? [])
+        new Set([
+          ...(allMembers ?? [])
             .map((m) => (m as { user_id: string }).user_id)
-            .filter((id) => id && id !== uid)
-        )
+            .filter((id) => id && id !== uid),
+          ...senderIdsFromMsgs,
+        ])
       )
 
       const profileMap = new Map<string, { name: string; avatar: string | null }>()
@@ -133,20 +152,18 @@ export default function ChatPage() {
 
       const latestMsgByConv = new Map<
         string,
-        { senderId?: string | null; senderName?: string | null; content: string; createdAt?: string }
+        { senderId?: string | null; content: string; createdAt?: string }
       >()
       for (const msg of recentMsgs ?? []) {
         const row = msg as {
-          thread_id: string
+          conversation_id: string
           sender_id?: string | null
-          sender_name?: string | null
           content?: string | null
           created_at?: string
         }
-        if (!row.thread_id || latestMsgByConv.has(row.thread_id)) continue
-        latestMsgByConv.set(row.thread_id, {
+        if (!row.conversation_id || latestMsgByConv.has(row.conversation_id)) continue
+        latestMsgByConv.set(row.conversation_id, {
           senderId: row.sender_id,
-          senderName: row.sender_name,
           content: (row.content || '').trim(),
           createdAt: row.created_at,
         })
@@ -174,9 +191,10 @@ export default function ChatPage() {
           : peerProf?.avatar ?? row.avatar_url ?? null
 
         const latest = latestMsgByConv.get(row.id)
-        const senderLabel = latest?.senderId === uid
-          ? 'คุณ'
-          : latest?.senderName?.trim() || (latest?.senderId ? profileMap.get(latest.senderId)?.name : null) || 'สมาชิก'
+        const senderLabel =
+          latest?.senderId === uid
+            ? 'คุณ'
+            : (latest?.senderId ? profileMap.get(latest.senderId)?.name : null) || 'สมาชิก'
 
         const lastMessage = latest?.content
           ? isGroup
@@ -223,22 +241,22 @@ export default function ChatPage() {
       if (!active) return
 
       const u = data.user
-      const uid = u?.id ?? 'guest-user'
+      const uid = u?.id ?? null
       setUserId(uid)
 
-      if (u?.id) {
-        void loadThreadsFromDb(u.id)
+      if (uid) {
+        void loadThreadsFromDb(uid)
       }
 
       let dbName: string | null = null
       let dbAvatar: string | null = null
       let dbRole: string | null = null
 
-      if (u?.id) {
+      if (uid) {
         const { data: prof } = await supabase
           .from('profiles')
           .select('display_name, avatar_url, role')
-          .eq('id', u.id)
+          .eq('id', uid)
           .maybeSingle()
 
         if (prof) {
@@ -322,7 +340,7 @@ export default function ChatPage() {
   }, [tab, threadId])
 
   useEffect(() => {
-    if (!threadId) return
+    if (!threadId || threadId.startsWith('room-')) return
     const currentThreadId = threadId
     const channel = supabase
       .channel(`messages:${currentThreadId}`)
@@ -332,13 +350,14 @@ export default function ChatPage() {
           event: 'INSERT',
           schema: 'public',
           table: 'messages',
-          filter: `thread_id=eq.${currentThreadId}`,
+          filter: `conversation_id=eq.${currentThreadId}`,
         },
         (payload) => {
           const row = payload.new as {
             id?: string
+            conversation_id?: string
             sender_id?: string
-            sender_name?: string
+            type?: string
             content?: string
             created_at?: string
           }
@@ -354,11 +373,11 @@ export default function ChatPage() {
                 ...list,
                 {
                   id: row.id!,
-                  thread_id: currentThreadId,
+                  thread_id: row.conversation_id || currentThreadId,
                   sender_id: row.sender_id || 'peer',
-                  sender_name: row.sender_name || 'ผู้ใช้',
+                  sender_name: isMe ? profileName || 'คุณ' : 'สมาชิก',
                   content: row.content!,
-                  kind: 'text',
+                  kind: (row.type as ChatMessageItem['kind']) || 'text',
                   created_at: row.created_at || new Date().toISOString(),
                   isMe,
                 },
@@ -370,7 +389,7 @@ export default function ChatPage() {
             prev.map((t) => {
               if (t.id !== currentThreadId) return t
               const isGroup = t.role === 'GROUP'
-              const senderLabel = isMe ? 'คุณ' : row.sender_name || 'สมาชิก'
+              const senderLabel = isMe ? 'คุณ' : 'สมาชิก'
               return {
                 ...t,
                 lastMessage: isGroup ? `${senderLabel}: ${row.content}` : row.content!,
@@ -385,7 +404,7 @@ export default function ChatPage() {
     return () => {
       void supabase.removeChannel(channel)
     }
-  }, [supabase, threadId, userId])
+  }, [supabase, threadId, userId, profileName])
 
   useEffect(() => {
     if (!threadId || threadId.startsWith('room-')) return
@@ -393,33 +412,38 @@ export default function ChatPage() {
     const currentThreadId = threadId
 
     const loadRoomMessages = async () => {
+      const cutoffIso = get24hCutoffIso()
       const { data, error } = await supabase
         .from('messages')
-        .select('id, thread_id, sender_id, sender_name, content, created_at')
-        .eq('thread_id', currentThreadId)
+        .select('id, conversation_id, sender_id, type, content, created_at')
+        .eq('conversation_id', currentThreadId)
+        .gte('created_at', cutoffIso)
         .order('created_at', { ascending: true })
         .limit(100)
 
       if (error || !active) return
+      const rows = data ?? []
+      if (rows.length === 0) return
 
-      const list: ChatMessageItem[] = (data ?? []).map((row) => {
+      const list: ChatMessageItem[] = rows.map((row) => {
         const r = row as {
           id: string
-          thread_id: string
+          conversation_id: string
           sender_id?: string | null
-          sender_name?: string | null
+          type?: string | null
           content?: string | null
           created_at?: string
         }
+        const isMe = Boolean(userId && r.sender_id === userId)
         return {
           id: r.id,
-          thread_id: r.thread_id,
+          thread_id: r.conversation_id,
           sender_id: r.sender_id || 'peer',
-          sender_name: r.sender_name || 'ผู้ใช้',
+          sender_name: isMe ? profileName || 'คุณ' : 'สมาชิก',
           content: r.content || '',
-          kind: 'text',
+          kind: (r.type as ChatMessageItem['kind']) || 'text',
           created_at: r.created_at || new Date().toISOString(),
-          isMe: Boolean(userId && r.sender_id === userId),
+          isMe,
         }
       })
 
@@ -449,7 +473,8 @@ export default function ChatPage() {
     return () => {
       active = false
     }
-  }, [supabase, threadId, userId])
+  }, [supabase, threadId, userId, profileName])
+
   const activeThread = useMemo(
     () => threads.find((t) => t.id === threadId) ?? (threadId ? null : threads[0] ?? null),
     [threads, threadId]
@@ -510,15 +535,58 @@ export default function ChatPage() {
         )
       )
 
-      try {
-        await supabase.from('messages').insert({
-          thread_id: activeThread.id,
-          sender_id: userId || 'guest-user',
-          sender_name: profileName || 'ฉัน',
+      if (!userId || activeThread.id.startsWith('room-')) {
+        setToast('ยังไม่ได้ล็อกอิน หรือเป็นห้องชั่วคราว จึงไม่ได้บันทึกลงฐานข้อมูล')
+        return
+      }
+
+      const { data: inserted, error: insertError } = await supabase
+        .from('messages')
+        .insert({
+          conversation_id: activeThread.id,
+          sender_id: userId,
+          type: mapKindToDbType(kind),
           content: trimmed,
         })
-      } catch {
-        // fallback local-only
+        .select('id, conversation_id, sender_id, type, content, created_at')
+        .single()
+
+      if (insertError) {
+        console.error('insert message failed:', insertError.message)
+        setToast(`บันทึกข้อความไม่สำเร็จ: ${insertError.message}`)
+        return
+      }
+
+      if (inserted?.id) {
+        const r = inserted as {
+          id: string
+          conversation_id: string
+          sender_id: string
+          type?: string | null
+          content?: string | null
+          created_at?: string
+        }
+        setMessagesByThread((prev) => {
+          const list = prev[activeThread.id] ?? []
+          const withoutLocal = list.filter((m) => m.id !== localMsg.id)
+          if (withoutLocal.some((m) => m.id === r.id)) return prev
+          return {
+            ...prev,
+            [activeThread.id]: [
+              ...withoutLocal,
+              {
+                id: r.id,
+                thread_id: r.conversation_id,
+                sender_id: r.sender_id,
+                sender_name: profileName || 'คุณ',
+                content: r.content || trimmed,
+                kind: (r.type as ChatMessageItem['kind']) || kind,
+                created_at: r.created_at || nowIso,
+                isMe: true,
+              },
+            ],
+          }
+        })
       }
     },
     [activeThread, profileName, supabase, userId]
@@ -548,7 +616,7 @@ export default function ChatPage() {
     setThreads((prev) => prev.map((t) => (t.id === id ? { ...t, unread: 0 } : t)))
     setTab('chats')
     setMobileView('room')
-    if (userId && userId !== 'guest-user') {
+    if (userId) {
       void loadThreadsFromDb(userId)
     }
   }
