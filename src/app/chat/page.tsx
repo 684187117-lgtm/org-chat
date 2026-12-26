@@ -12,6 +12,13 @@ import type { TodayAnnouncementItem } from '@/components/LineTabViews'
 import { ChatRoomPane, type ChatMessageItem } from './ChatRoomPane'
 import { ChatCallDock } from '@/components/ChatCallDock'
 import { triggerCall } from '@/lib/triggerCall'
+import {
+  insertCallLogMessage,
+  parseCallLogRow,
+  type CallLogPayload,
+  type CallMode,
+  updateCallLogMessage,
+} from './callLog'
 
 const INITIAL_THREADS: ChatThreadItem[] = [
   {
@@ -65,6 +72,11 @@ export default function ChatPage() {
  type ReadMap = Map<string, string>
   const initialReadMap: ReadMap = new Map()
   const lastReadMapRef = useRef(initialReadMap)
+  const activeCallLogRef = useRef<{
+    messageId: string
+    payload: CallLogPayload
+    conversationId: string
+  } | null>(null)
 
   useEffect(() => {
     activeThreadIdRef.current = threadId
@@ -422,6 +434,33 @@ export default function ChatPage() {
           const convId = row.conversation_id
           const isMe = row.sender_id === userId
           const isCurrentOpenRoom = activeThreadIdRef.current === convId
+         if (row.type === 'CALL_LOG') {
+      const parsed = parseCallLogRow({
+        id: row.id!,
+        conversation_id: convId,
+        sender_id: row.sender_id || 'peer',
+        content: row.content || '',
+        created_at: row.created_at || new Date().toISOString(),
+      })
+
+      const logItem: ChatCallLogItem = {
+        id: parsed.id,
+        peerName: parsed.peerName,
+        mode: parsed.mode,
+        direction: isMe ? 'outgoing' : 'incoming',
+        duration:
+          parsed.status === 'calling'
+            ? 'กำลังเชื่อมต่อ'
+            : `${Math.floor(parsed.durationSec / 60)}:${String(parsed.durationSec % 60).padStart(2, '0')}`,
+        time: formatTime(parsed.createdAt),
+      }
+
+      setCallLogs((prev) => {
+        if (prev.some((c) => c.id === logItem.id)) return prev
+        return [logItem, ...prev]
+      })
+      return
+    }
 
           if (isCurrentOpenRoom) {
             setMessagesByThread((prev) => {
@@ -498,8 +537,57 @@ export default function ChatPage() {
       if (error || !active) return
       const rows = data ?? []
       if (rows.length === 0) return
+     const callRows = rows.filter(
+        (row) => (row as { type?: string | null }).type === 'CALL_LOG'
+      )
+      const chatRows = rows.filter(
+        (row) => (row as { type?: string | null }).type !== 'CALL_LOG'
+      )
 
-      const list: ChatMessageItem[] = rows.map((row) => {
+      if (callRows.length > 0) {
+        const peerFallback =
+          threads.find((t) => t.id === currentThreadId)?.name || 'คู่สนทนา'
+        const mappedCalls: ChatCallLogItem[] = callRows.map((row) => {
+          const r = row as {
+            id: string
+            conversation_id: string
+            sender_id?: string | null
+            content?: string | null
+            created_at?: string
+          }
+          const parsed = parseCallLogRow(
+            {
+              id: r.id,
+              conversation_id: r.conversation_id,
+              sender_id: r.sender_id || 'peer',
+              content: r.content || '',
+              created_at: r.created_at || new Date().toISOString(),
+            },
+            peerFallback
+          )
+          const isMe = Boolean(userId && r.sender_id === userId)
+          return {
+            id: parsed.id,
+            peerName: parsed.peerName,
+            mode: parsed.mode,
+            direction: isMe ? 'outgoing' : 'incoming',
+            duration:
+              parsed.status === 'calling'
+                ? 'กำลังเชื่อมต่อ'
+                : `${Math.floor(parsed.durationSec / 60)}:${String(parsed.durationSec % 60).padStart(2, '0')}`,
+            time: formatTime(parsed.createdAt),
+          }
+        })
+
+        setCallLogs((prev) => {
+          const map = new Map<string, ChatCallLogItem>()
+          for (const item of [...mappedCalls, ...prev]) {
+            map.set(item.id, item)
+          }
+          return Array.from(map.values())
+        })
+      }
+      const list: ChatMessageItem[] = chatRows.map((row) => {
         const r = row as {
           id: string
           conversation_id: string
@@ -521,28 +609,30 @@ export default function ChatPage() {
         }
       })
 
-      setMessagesByThread((prev) => ({
-        ...prev,
-        [currentThreadId]: list,
-      }))
+      if (list.length > 0) {
+        setMessagesByThread((prev) => ({
+          ...prev,
+          [currentThreadId]: list,
+        }))
 
-      const last = list[list.length - 1]
-      if (last) {
-        setThreads((prev) =>
-          prev.map((t) => {
-            if (t.id !== currentThreadId) return t
-            const isGroup = t.role === 'GROUP'
-            const senderLabel = last.isMe ? 'คุณ' : last.sender_name || 'สมาชิก'
-            return {
-              ...t,
-              unread: 0,
-              lastMessage: isGroup ? `${senderLabel}: ${last.content}` : last.content,
-              lastTime: formatTime(last.created_at),
-            }
-          })
-        )
-        if (userId) {
-          void markConversationRead(userId, currentThreadId, last.created_at)
+        const last = list[list.length - 1]
+        if (last) {
+          setThreads((prev) =>
+            prev.map((t) => {
+              if (t.id !== currentThreadId) return t
+              const isGroup = t.role === 'GROUP'
+              const senderLabel = last.isMe ? 'คุณ' : last.sender_name || 'สมาชิก'
+              return {
+                ...t,
+                unread: 0,
+                lastMessage: isGroup ? `${senderLabel}: ${last.content}` : last.content,
+                lastTime: formatTime(last.created_at),
+              }
+            })
+          )
+          if (userId) {
+            void markConversationRead(userId, currentThreadId, last.created_at)
+          }
         }
       }
     }
@@ -673,11 +763,25 @@ export default function ChatPage() {
   )
 
   const handleStartCall = useCallback(
-    (mode: 'audio' | 'video', peerNameOverride?: string) => {
+    (mode: CallMode, peerNameOverride?: string) => {
       const targetName = peerNameOverride || activeThread?.name || 'Admin'
+      const tempId = `cl-${Date.now()}`
+      const callSessionId =
+        typeof crypto !== 'undefined' && 'randomUUID' in crypto
+          ? crypto.randomUUID()
+          : `sess-${Date.now()}`
+
+      const payload: CallLogPayload = {
+        mode,
+        status: 'calling',
+        durationSec: 0,
+        peerName: targetName,
+        callSessionId,
+      }
+
       setCallLogs((prev) => [
         {
-          id: `cl-${Date.now()}`,
+          id: tempId,
           peerName: targetName,
           mode,
           direction: 'outgoing',
@@ -686,9 +790,31 @@ export default function ChatPage() {
         },
         ...prev,
       ])
+
       triggerCall(mode)
+
+      if (!userId || !activeThread || activeThread.id.startsWith('room-')) return
+
+      void insertCallLogMessage(supabase, {
+        conversationId: activeThread.id,
+        senderId: userId,
+        payload,
+      })
+        .then((inserted) => {
+          activeCallLogRef.current = {
+            messageId: inserted.id,
+            payload,
+            conversationId: activeThread.id,
+          }
+          setCallLogs((prev) =>
+            prev.map((item) => (item.id === tempId ? { ...item, id: inserted.id } : item))
+          )
+        })
+        .catch((err) => {
+          console.error('insert CALL_LOG failed:', err)
+        })
     },
-    [activeThread?.name]
+    [activeThread, supabase, userId]
   )
 
   const handleSelectThread = useCallback(
@@ -807,12 +933,62 @@ export default function ChatPage() {
           onNotify={(msg) => setToast(msg)}
         />
       </div>
+<ChatCallDock
+     threadId={activeThread?.id ?? null}
+     userId={userId}
+     peerName={activeThread?.name ?? 'Admin'}
+     onCallEvent={({ status, durationSec }) => {
+       const active = activeCallLogRef.current
+       if (!active) return
 
-      <ChatCallDock
-        threadId={activeThread?.id ?? null}
-        userId={userId}
-        peerName={activeThread?.name ?? 'Admin'}
-      />
+       let nextStatus: CallLogPayload['status'] = active.payload.status
+       let displayStatus: 'calling' | 'connected' | 'missed' | 'ended' = 'calling'
+
+       if (status === 'connected') {
+         nextStatus = 'connected'
+         displayStatus = 'connected'
+       } else if (status === 'idle') {
+         displayStatus = durationSec > 0 ? 'ended' : 'missed'
+         nextStatus = durationSec > 0 ? 'connected' : 'missed'
+       }
+
+       const nextPayload: CallLogPayload = {
+         ...active.payload,
+         status: nextStatus,
+         durationSec: status === 'idle' ? durationSec : active.payload.durationSec,
+       }
+
+       activeCallLogRef.current = { ...active, payload: nextPayload }
+
+       void updateCallLogMessage(supabase, {
+         messageId: active.messageId,
+         payload: nextPayload,
+       })
+         .then(() => {
+           setCallLogs((prev) =>
+             prev.map((item) =>
+               item.id === active.messageId
+                 ? {
+                     ...item,
+                     duration:
+                       displayStatus === 'connected'
+                         ? 'กำลังสนทนา'
+                         : displayStatus === 'missed'
+                           ? 'ไม่ได้รับสาย'
+                           : `${Math.floor(durationSec / 60)}:${String(durationSec % 60).padStart(2, '0')}`,
+                   }
+                 : item
+             )
+           )
+           if (status === 'idle') {
+             activeCallLogRef.current = null
+           }
+         })
+         .catch((err) => {
+           console.error('update CALL_LOG failed:', err)
+         })
+}}
+  />
     </div>
   )
 }
