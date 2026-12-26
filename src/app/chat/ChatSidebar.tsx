@@ -206,7 +206,7 @@ export function ChatSidebar({
               fill={tab === 'chats' ? 'currentColor' : 'none'}
             />
             {unreadTotal > 0 && (
-              <span className="absolute -top-1.5 -right-3 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-bold flex items-center justify-center leading-none">
+              <span className="absolute -top-1.5 -right-3 min-w-[16px] h-4 px-1 rounded-full bg-[#06C755] text-white text-[9px] font-bold flex items-center justify-center leading-none tabular-nums">
                 {unreadBadgeText}
               </span>
             )}

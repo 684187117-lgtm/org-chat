@@ -877,9 +877,12 @@ export function LineTabViews({
                     {t.lastTime && (
                       <span className="text-[11px] text-slate-400">{t.lastTime}</span>
                     )}
-                    {t.unread > 0 && (
-                      <span className="min-w-5 h-5 px-1.5 rounded-full bg-[#06C755] text-white text-[10px] font-bold flex items-center justify-center">
-                        {t.unread}
+                    {(t.unread ?? 0) > 0 && (
+                      <span
+                        aria-label={`ยังไม่ได้อ่าน ${t.unread} ข้อความ`}
+                        className="inline-flex min-w-5 h-5 px-1.5 items-center justify-center rounded-full bg-[#06C755] text-white text-[11px] font-bold leading-none tabular-nums"
+                      >
+                        {(t.unread ?? 0) > 99 ? '99+' : t.unread}
                       </span>
                     )}
                   </div>

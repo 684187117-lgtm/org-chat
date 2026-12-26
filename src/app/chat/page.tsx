@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import {
   ChatSidebar,
@@ -41,9 +41,10 @@ function get24hCutoffIso() {
 }
 
 function mapKindToDbType(kind: ChatMessageItem['kind']): string {
-  const value = String(kind)
+  const value = String(kind).toLowerCase()
   if (value === 'image') return 'IMAGE'
   if (value === 'file') return 'FILE'
+  if (value === 'call_log') return 'CALL_LOG'
   return 'TEXT'
 }
 
@@ -60,6 +61,13 @@ export default function ChatPage() {
   const [profileRole, setProfileRole] = useState<string | null>(null)
   const [profileAvatarUrl, setProfileAvatarUrl] = useState<string | null>(null)
 
+  const activeThreadIdRef = useRef<string | null>(threadId)
+  const lastReadMapRef = useRef>(new Map())
+
+  useEffect(() => {
+    activeThreadIdRef.current = threadId
+  }, [threadId])
+
   const isAdmin = useMemo(() => {
     const normalized = (profileRole || '').trim().toLowerCase()
     return normalized === 'admin' || normalized === 'super_admin' || normalized === 'owner'
@@ -73,19 +81,47 @@ export default function ChatPage() {
   const [callLogs, setCallLogs] = useState<ChatCallLogItem[]>(INITIAL_CALL_LOGS)
   const [toast, setToast] = useState<string | null>(null)
 
+  const markConversationRead = useCallback(
+    async (uid: string, convId: string, latestMessageAt?: string) => {
+      const candidateTs = latestMessageAt ? new Date(latestMessageAt).getTime() : 0
+      const nextReadIso = new Date(Math.max(Date.now(), candidateTs)).toISOString()
+      lastReadMapRef.current.set(convId, nextReadIso)
+
+      setThreads((prev) => prev.map((t) => (t.id === convId ? { ...t, unread: 0 } : t)))
+
+      const { error } = await supabase
+        .from('conversation_members')
+        .update({ last_read_at: nextReadIso })
+        .eq('conversation_id', convId)
+        .eq('user_id', uid)
+
+      if (error) {
+        console.error('update last_read_at failed:', error.message)
+      }
+    },
+    [supabase]
+  )
+
   const loadThreadsFromDb = useCallback(
     async (uid: string) => {
       const { data: memberships, error: memErr } = await supabase
         .from('conversation_members')
-        .select('conversation_id, user_id')
+        .select('conversation_id, user_id, last_read_at')
         .eq('user_id', uid)
 
       if (memErr || !memberships?.length) return
 
-      const convIds = Array.from(
-        new Set(memberships.map((m) => (m as { conversation_id: string }).conversation_id))
-      )
-
+      const lastReadByConv = new Map<string, string>()
+      for (const m of memberships) {
+        const row = m as { conversation_id: string; last_read_at?: string | null }
+        const readAt = row.last_read_at || '1970-01-01T00:00:00.000Z'
+        const prev = lastReadByConv.get(row.conversation_id)
+        if (!prev || new Date(readAt).getTime() > new Date(prev).getTime()) {
+          lastReadByConv.set(row.conversation_id, readAt)
+        }
+      }
+      lastReadMapRef.current = lastReadByConv
+      const convIds = Array.from(lastReadByConv.keys())
       const cutoffIso = get24hCutoffIso()
 
       const [{ data: convs }, { data: allMembers }, { data: recentMsgs }] = await Promise.all([
@@ -104,7 +140,7 @@ export default function ChatPage() {
           .in('conversation_id', convIds)
           .gte('created_at', cutoffIso)
           .order('created_at', { ascending: false })
-          .limit(200),
+          .limit(500),
       ])
 
       if (!convs?.length) return
@@ -154,6 +190,8 @@ export default function ChatPage() {
         string,
         { senderId?: string | null; content: string; createdAt?: string }
       >()
+      const unreadCountByConv = new Map<string, number>()
+
       for (const msg of recentMsgs ?? []) {
         const row = msg as {
           conversation_id: string
@@ -161,12 +199,27 @@ export default function ChatPage() {
           content?: string | null
           created_at?: string
         }
-        if (!row.conversation_id || latestMsgByConv.has(row.conversation_id)) continue
-        latestMsgByConv.set(row.conversation_id, {
-          senderId: row.sender_id,
-          content: (row.content || '').trim(),
-          createdAt: row.created_at,
-        })
+        if (!row.conversation_id) continue
+
+        if (!latestMsgByConv.has(row.conversation_id)) {
+          latestMsgByConv.set(row.conversation_id, {
+            senderId: row.sender_id,
+            content: (row.content || '').trim(),
+            createdAt: row.created_at,
+          })
+        }
+
+        const isCurrentOpenRoom = activeThreadIdRef.current === row.conversation_id
+        if (isCurrentOpenRoom) continue
+        if (!row.sender_id || row.sender_id === uid) continue
+
+        const lastReadIso = lastReadByConv.get(row.conversation_id) || '1970-01-01T00:00:00.000Z'
+        if (row.created_at && new Date(row.created_at).getTime() > new Date(lastReadIso).getTime()) {
+          unreadCountByConv.set(
+            row.conversation_id,
+            (unreadCountByConv.get(row.conversation_id) ?? 0) + 1
+          )
+        }
       }
 
       const mapped: ChatThreadItem[] = convs.map((c) => {
@@ -210,7 +263,8 @@ export default function ChatPage() {
           avatarBg: isGroup ? 'bg-emerald-700' : 'bg-slate-700',
           avatarUrl,
           isGroup,
-          unread: 0,
+          unread:
+            activeThreadIdRef.current === row.id ? 0 : (unreadCountByConv.get(row.id) ?? 0),
           lastMessage,
           lastTime: latest?.createdAt ? formatTime(latest.createdAt) : '',
           online: true,
@@ -300,6 +354,7 @@ export default function ChatPage() {
 
       if (rawThread) {
         setThreadId(rawThread)
+        activeThreadIdRef.current = rawThread
         setThreads((prev) =>
           prev.some((t) => t.id === rawThread)
             ? prev
@@ -340,17 +395,16 @@ export default function ChatPage() {
   }, [tab, threadId])
 
   useEffect(() => {
-    if (!threadId || threadId.startsWith('room-')) return
-    const currentThreadId = threadId
+    if (!userId) return
+
     const channel = supabase
-      .channel(`messages:${currentThreadId}`)
+      .channel(`messages:inbox:${userId}`)
       .on(
         'postgres_changes',
         {
           event: 'INSERT',
           schema: 'public',
           table: 'messages',
-          filter: `conversation_id=eq.${currentThreadId}`,
         },
         (payload) => {
           const row = payload.new as {
@@ -361,42 +415,60 @@ export default function ChatPage() {
             content?: string
             created_at?: string
           }
-          if (!row?.id || !row.content) return
-          const isMe = Boolean(userId && row.sender_id === userId)
+          if (!row?.id || !row.conversation_id || !row.content) return
 
-          setMessagesByThread((prev) => {
-            const list = prev[currentThreadId] ?? []
-            if (list.some((m) => m.id === row.id)) return prev
-            return {
-              ...prev,
-              [currentThreadId]: [
-                ...list,
-                {
-                  id: row.id!,
-                  thread_id: row.conversation_id || currentThreadId,
-                  sender_id: row.sender_id || 'peer',
-                  sender_name: isMe ? profileName || 'คุณ' : 'สมาชิก',
-                  content: row.content!,
-                  kind: (row.type as ChatMessageItem['kind']) || 'text',
-                  created_at: row.created_at || new Date().toISOString(),
-                  isMe,
-                },
-              ],
+          const convId = row.conversation_id
+          const isMe = row.sender_id === userId
+          const isCurrentOpenRoom = activeThreadIdRef.current === convId
+
+          if (isCurrentOpenRoom) {
+            setMessagesByThread((prev) => {
+              const list = prev[convId] ?? []
+              if (list.some((m) => m.id === row.id)) return prev
+              return {
+                ...prev,
+                [convId]: [
+                  ...list,
+                  {
+                    id: row.id!,
+                    thread_id: convId,
+                    sender_id: row.sender_id || 'peer',
+                    sender_name: isMe ? profileName || 'คุณ' : 'สมาชิก',
+                    content: row.content!,
+                    kind: (row.type as ChatMessageItem['kind']) || 'text',
+                    created_at: row.created_at || new Date().toISOString(),
+                    isMe,
+                  },
+                ],
+              }
+            })
+
+            if (!isMe) {
+              void markConversationRead(userId, convId, row.created_at)
             }
-          })
+          }
 
-          setThreads((prev) =>
-            prev.map((t) => {
-              if (t.id !== currentThreadId) return t
+          setThreads((prev) => {
+            const exists = prev.some((t) => t.id === convId)
+            if (!exists) return prev
+
+            return prev.map((t) => {
+              if (t.id !== convId) return t
               const isGroup = t.role === 'GROUP'
               const senderLabel = isMe ? 'คุณ' : 'สมาชิก'
+              const shouldIncrement = !isCurrentOpenRoom && !isMe
               return {
                 ...t,
                 lastMessage: isGroup ? `${senderLabel}: ${row.content}` : row.content!,
                 lastTime: formatTime(row.created_at),
+                unread: isCurrentOpenRoom
+                  ? 0
+                  : shouldIncrement
+                    ? (t.unread ?? 0) + 1
+                    : (t.unread ?? 0),
               }
             })
-          )
+          })
         }
       )
       .subscribe()
@@ -404,7 +476,7 @@ export default function ChatPage() {
     return () => {
       void supabase.removeChannel(channel)
     }
-  }, [supabase, threadId, userId, profileName])
+  }, [supabase, userId, profileName, markConversationRead])
 
   useEffect(() => {
     if (!threadId || threadId.startsWith('room-')) return
@@ -461,11 +533,15 @@ export default function ChatPage() {
             const senderLabel = last.isMe ? 'คุณ' : last.sender_name || 'สมาชิก'
             return {
               ...t,
+              unread: 0,
               lastMessage: isGroup ? `${senderLabel}: ${last.content}` : last.content,
               lastTime: formatTime(last.created_at),
             }
           })
         )
+        if (userId) {
+          void markConversationRead(userId, currentThreadId, last.created_at)
+        }
       }
     }
 
@@ -473,7 +549,7 @@ export default function ChatPage() {
     return () => {
       active = false
     }
-  }, [supabase, threadId, userId, profileName])
+  }, [supabase, threadId, userId, profileName, markConversationRead])
 
   const activeThread = useMemo(
     () => threads.find((t) => t.id === threadId) ?? (threadId ? null : threads[0] ?? null),
@@ -557,6 +633,8 @@ export default function ChatPage() {
         return
       }
 
+      void markConversationRead(userId, activeThread.id, inserted?.created_at || nowIso)
+
       if (inserted?.id) {
         const r = inserted as {
           id: string
@@ -589,7 +667,7 @@ export default function ChatPage() {
         })
       }
     },
-    [activeThread, profileName, supabase, userId]
+    [activeThread, markConversationRead, profileName, supabase, userId]
   )
 
   const handleStartCall = useCallback(
@@ -611,15 +689,19 @@ export default function ChatPage() {
     [activeThread?.name]
   )
 
-  const handleSelectThread = (id: string) => {
-    setThreadId(id)
-    setThreads((prev) => prev.map((t) => (t.id === id ? { ...t, unread: 0 } : t)))
-    setTab('chats')
-    setMobileView('room')
-    if (userId) {
-      void loadThreadsFromDb(userId)
-    }
-  }
+  const handleSelectThread = useCallback(
+    (id: string) => {
+      setThreadId(id)
+      activeThreadIdRef.current = id
+      setThreads((prev) => prev.map((t) => (t.id === id ? { ...t, unread: 0 } : t)))
+      setTab('chats')
+      setMobileView('room')
+      if (userId) {
+        void markConversationRead(userId, id)
+      }
+    },
+    [markConversationRead, userId]
+  )
 
   const handleCreateThread = () => {
     const groupName =
