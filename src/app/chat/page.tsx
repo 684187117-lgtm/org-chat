@@ -62,7 +62,9 @@ export default function ChatPage() {
   const [profileAvatarUrl, setProfileAvatarUrl] = useState<string | null>(null)
 
   const activeThreadIdRef = useRef<string | null>(threadId)
-  const lastReadMapRef = useRef>(new Map())
+ type ReadMap = Map<string, string>
+  const initialReadMap: ReadMap = new Map()
+  const lastReadMapRef = useRef(initialReadMap)
 
   useEffect(() => {
     activeThreadIdRef.current = threadId
